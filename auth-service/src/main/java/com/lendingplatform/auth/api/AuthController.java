@@ -5,6 +5,7 @@ import com.lendingplatform.auth.dto.CompleteProfileRequest;
 import com.lendingplatform.auth.dto.LoginRequest;
 import com.lendingplatform.auth.dto.RegisterRequest;
 import com.lendingplatform.auth.service.AuthService;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -40,11 +41,14 @@ public class AuthController {
 
     /**
      * The caller's identity comes from X-User-Id, a header the API Gateway forwards after
-     * validating the JWT. This service never re-validates the token itself.
+     * validating the JWT (and always overwrites, so a client-supplied value can't spoof it).
+     * Hidden from the OpenAPI doc since it's an internal gateway/service contract, not something
+     * an API consumer should ever set themselves - identity here comes from the Authorize token.
      */
     @PostMapping("/me/complete-profile")
     public ResponseEntity<AuthResponse> completeProfile(
-            @RequestHeader("X-User-Id") UUID userId, @Valid @RequestBody CompleteProfileRequest request) {
+            @Parameter(hidden = true) @RequestHeader("X-User-Id") UUID userId,
+            @Valid @RequestBody CompleteProfileRequest request) {
         return ResponseEntity.ok(authService.completeProfile(userId, request));
     }
 }
