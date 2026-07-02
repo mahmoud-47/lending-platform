@@ -66,7 +66,10 @@ behind each):
 
 ## Running with Docker Compose (recommended)
 
+Copy `.env.example` to `.env` (the working defaults are fine for local use):
+
 ```bash
+cp .env.example .env
 docker compose up --build
 ```
 
@@ -84,9 +87,12 @@ Once it's up:
 - Grafana: `http://localhost:3000` (admin/admin)
 
 To send real emails via the EMAIL notification channel, set `MAIL_USERNAME` and `MAIL_PASSWORD`
-(e.g. a Mailtrap sandbox inbox) as environment variables before running `docker compose up`.
-Without them, EMAIL sends fail gracefully and are recorded as `FAILED` in `notification_logs`
-— nothing else in the platform depends on it.
+in `.env` (e.g. a Mailtrap sandbox inbox). Without them, EMAIL sends fail gracefully and are
+recorded as `FAILED` in `notification_logs` — nothing else in the platform depends on it.
+
+All other values in `.env` (database credentials, RabbitMQ credentials, host ports, the JWT
+signing secret, Grafana's admin password) are safe local defaults; change them for anything
+beyond local/demo use.
 
 To stop everything: `docker compose down` (add `-v` to also drop the Postgres volume).
 
