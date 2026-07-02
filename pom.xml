@@ -136,5 +136,38 @@
                 </plugin>
             </plugins>
         </pluginManagement>
+        <plugins>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.12</version>
+                <configuration>
+                    <excludes>
+                        <!-- Bootstrap classes: nothing to unit test -->
+                        <exclude>**/*Application.class</exclude>
+                        <!-- MapStruct-generated code: not hand-written -->
+                        <exclude>**/*MapperImpl.class</exclude>
+                        <!-- Pure data-carrier records/POJOs: no logic -->
+                        <exclude>**/dto/**</exclude>
+                        <!-- Spring @Configuration classes: bean wiring only, no logic -->
+                        <exclude>**/config/**</exclude>
+                    </excludes>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
     </build>
 </project>
