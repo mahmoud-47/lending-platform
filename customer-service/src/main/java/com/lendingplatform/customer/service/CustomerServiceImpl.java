@@ -1,0 +1,109 @@
+package com.lendingplatform.customer.service;
+
+import com.lendingplatform.customer.domain.CreditProfile;
+import com.lendingplatform.customer.domain.Customer;
+import com.lendingplatform.customer.dto.CreditProfileResponse;
+import com.lendingplatform.customer.dto.CustomerRequest;
+import com.lendingplatform.customer.dto.CustomerResponse;
+import com.lendingplatform.customer.dto.UpdateLoanLimitRequest;
+import com.lendingplatform.customer.dto.UpdateStatusRequest;
+import com.lendingplatform.customer.exception.BusinessRuleException;
+import com.lendingplatform.customer.exception.ResourceNotFoundException;
+import com.lendingplatform.customer.mapper.CustomerMapper;
+import com.lendingplatform.customer.repository.CreditProfileRepository;
+import com.lendingplatform.customer.repository.CustomerRepository;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class CustomerServiceImpl implements CustomerService {
+
+    private static final BigDecimal DEFAULT_LOAN_LIMIT = BigDecimal.valueOf(5000);
+
+    private final CustomerRepository customerRepository;
+    private final CreditProfileRepository creditProfileRepository;
+    private final CustomerMapper customerMapper;
+
+    public CustomerServiceImpl(
+            CustomerRepository customerRepository,
+            CreditProfileRepository creditProfileRepository,
+            CustomerMapper customerMapper) {
+        this.customerRepository = customerRepository;
+        this.creditProfileRepository = creditProfileRepository;
+        this.customerMapper = customerMapper;
+    }
+
+    @Override
+    @Transactional
+    public CustomerResponse create(CustomerRequest request) {
+        if (customerRepository.existsByEmail(request.email())) {
+            throw new BusinessRuleException("a customer with email '" + request.email() + "' already exists");
+        }
+        if (customerRepository.existsByPhone(request.phone())) {
+            throw new BusinessRuleException("a customer with phone '" + request.phone() + "' already exists");
+        }
+        if (customerRepository.existsByNationalId(request.nationalId())) {
+            throw new BusinessRuleException("a customer with national ID '" + request.nationalId() + "' already exists");
+        }
+
+        BigDecimal loanLimit = request.loanLimit() != null ? request.loanLimit() : DEFAULT_LOAN_LIMIT;
+        Customer customer = new Customer(
+                request.firstName(),
+                request.lastName(),
+                request.email(),
+                request.phone(),
+                request.nationalId(),
+                request.dateOfBirth(),
+                request.address(),
+                loanLimit);
+        customerRepository.save(customer);
+        creditProfileRepository.save(new CreditProfile(customer.getId()));
+
+        return customerMapper.toResponse(customer);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CustomerResponse getById(UUID id) {
+        return customerMapper.toResponse(findOrThrow(id));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CustomerResponse> list() {
+        return customerRepository.findAll().stream().map(customerMapper::toResponse).toList();
+    }
+
+    @Override
+    @Transactional
+    public CustomerResponse updateStatus(UUID id, UpdateStatusRequest request) {
+        Customer customer = findOrThrow(id);
+        customer.setStatus(request.status());
+        return customerMapper.toResponse(customer);
+    }
+
+    @Override
+    @Transactional
+    public CustomerResponse updateLoanLimit(UUID id, UpdateLoanLimitRequest request) {
+        Customer customer = findOrThrow(id);
+        customer.setLoanLimit(request.loanLimit());
+        return customerMapper.toResponse(customer);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CreditProfileResponse getCreditProfile(UUID customerId) {
+        findOrThrow(customerId);
+        CreditProfile profile = creditProfileRepository.findByCustomerId(customerId)
+                .orElseThrow(() -> new ResourceNotFoundException("credit profile for customer " + customerId + " not found"));
+        return customerMapper.toResponse(profile);
+    }
+
+    private Customer findOrThrow(UUID id) {
+        return customerRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("customer " + id + " not found"));
+    }
+}
