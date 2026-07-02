@@ -10,7 +10,12 @@ import java.util.UUID;
 
 public interface CustomerService {
 
-    CustomerResponse create(CustomerRequest request);
+    /**
+     * idempotencyKey is optional (null when the caller didn't supply one). When present, a
+     * repeated call with the same key returns the original response instead of creating a
+     * duplicate customer or failing on the email/phone/nationalId uniqueness constraints.
+     */
+    CustomerResponse create(CustomerRequest request, String idempotencyKey);
 
     CustomerResponse getById(UUID id);
 

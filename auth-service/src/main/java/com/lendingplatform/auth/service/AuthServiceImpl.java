@@ -65,7 +65,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
-    public AuthResponse completeProfile(UUID userId, CompleteProfileRequest request) {
+    public AuthResponse completeProfile(UUID userId, CompleteProfileRequest request, String idempotencyKey) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("user " + userId + " not found"));
 
@@ -76,14 +76,16 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessRuleException("this account already has a linked customer profile");
         }
 
-        CustomerResponse customer = customerServiceClient.createCustomer(new CreateCustomerRequest(
-                request.firstName(),
-                request.lastName(),
-                request.email(),
-                request.phone(),
-                request.nationalId(),
-                request.dateOfBirth(),
-                request.address()));
+        CustomerResponse customer = customerServiceClient.createCustomer(
+                new CreateCustomerRequest(
+                        request.firstName(),
+                        request.lastName(),
+                        request.email(),
+                        request.phone(),
+                        request.nationalId(),
+                        request.dateOfBirth(),
+                        request.address()),
+                idempotencyKey);
 
         user.setCustomerId(customer.id());
         userRepository.save(user);

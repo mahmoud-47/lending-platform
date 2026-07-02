@@ -50,12 +50,26 @@ class CustomerControllerTest {
                 "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
                 LocalDate.of(1990, 1, 1), "Dakar", BigDecimal.valueOf(10000));
         UUID id = UUID.randomUUID();
-        when(customerService.create(request)).thenReturn(sampleResponse(id));
+        when(customerService.create(request, null)).thenReturn(sampleResponse(id));
 
-        ResponseEntity<CustomerResponse> response = controller.create(request);
+        ResponseEntity<CustomerResponse> response = controller.create(request, null);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().id()).isEqualTo(id);
+    }
+
+    @Test
+    void create_passesIdempotencyKeyThrough() {
+        CustomerRequest request = new CustomerRequest(
+                "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
+                LocalDate.of(1990, 1, 1), "Dakar", BigDecimal.valueOf(10000));
+        UUID id = UUID.randomUUID();
+        when(customerService.create(request, "idem-key-1")).thenReturn(sampleResponse(id));
+
+        ResponseEntity<CustomerResponse> response = controller.create(request, "idem-key-1");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(response.getBody().id()).isEqualTo(id);
     }
 

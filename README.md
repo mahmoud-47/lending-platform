@@ -170,8 +170,11 @@ curl -s -X POST http://localhost:8080/auth/register -H "Content-Type: applicatio
 
 curl -s -X POST http://localhost:8080/auth/me/complete-profile \
   -H "Authorization: Bearer <token from register>" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
   -d '{"firstName":"New","lastName":"Customer","email":"new@example.com","phone":"+221700000099","nationalId":"NID999","dateOfBirth":"1995-01-01","address":"Dakar"}'
-# -> returns a refreshed JWT with a real customerId
+# -> returns a refreshed JWT with a real customerId. The Idempotency-Key header is optional but
+# recommended: this call fans out to customer-service, so retrying with the same key after a
+# timeout returns the original customer instead of risking a duplicate.
 ```
 
 ## Architectural Overview

@@ -19,7 +19,7 @@ class CustomerServiceClientFallbackFactoryTest {
                 "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
                 LocalDate.of(1990, 1, 1), "Dakar");
 
-        assertThatThrownBy(() -> fallbackClient.createCustomer(request))
+        assertThatThrownBy(() -> fallbackClient.createCustomer(request, null))
                 .isInstanceOf(ServiceUnavailableException.class)
                 .hasCause(cause);
     }

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import com.lendingplatform.customer.domain.Customer;
 import com.lendingplatform.customer.domain.CustomerStatus;
+import com.lendingplatform.customer.domain.IdempotencyKey;
 import com.lendingplatform.customer.dto.CustomerRequest;
 import com.lendingplatform.customer.dto.CustomerResponse;
 import com.lendingplatform.customer.dto.UpdateLoanLimitRequest;
@@ -16,6 +17,7 @@ import com.lendingplatform.customer.exception.ResourceNotFoundException;
 import com.lendingplatform.customer.mapper.CustomerMapper;
 import com.lendingplatform.customer.repository.CreditProfileRepository;
 import com.lendingplatform.customer.repository.CustomerRepository;
+import com.lendingplatform.customer.repository.IdempotencyKeyRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Optional;
@@ -36,13 +38,16 @@ class CustomerServiceImplTest {
     private CreditProfileRepository creditProfileRepository;
 
     @Mock
+    private IdempotencyKeyRepository idempotencyKeyRepository;
+
+    @Mock
     private CustomerMapper customerMapper;
 
     private CustomerServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new CustomerServiceImpl(customerRepository, creditProfileRepository, customerMapper);
+        service = new CustomerServiceImpl(customerRepository, creditProfileRepository, idempotencyKeyRepository, customerMapper);
     }
 
     private CustomerRequest validRequest(BigDecimal loanLimit) {
@@ -61,11 +66,12 @@ class CustomerServiceImplTest {
                         "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
                         CustomerStatus.ACTIVE, BigDecimal.valueOf(10000), null));
 
-        CustomerResponse response = service.create(validRequest(BigDecimal.valueOf(10000)));
+        CustomerResponse response = service.create(validRequest(BigDecimal.valueOf(10000)), null);
 
         assertThat(response.loanLimit()).isEqualByComparingTo("10000");
         org.mockito.Mockito.verify(customerRepository).save(any(Customer.class));
         org.mockito.Mockito.verify(creditProfileRepository).save(any());
+        org.mockito.Mockito.verify(idempotencyKeyRepository, org.mockito.Mockito.never()).save(any());
     }
 
     @Test
@@ -79,7 +85,7 @@ class CustomerServiceImplTest {
                         "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
                         CustomerStatus.ACTIVE, BigDecimal.valueOf(5000), null));
 
-        service.create(validRequest(null));
+        service.create(validRequest(null), null);
 
         org.mockito.Mockito.verify(customerRepository).save(captor.capture());
         assertThat(captor.getValue().getLoanLimit()).isEqualByComparingTo("5000");
@@ -89,8 +95,50 @@ class CustomerServiceImplTest {
     void create_rejectsDuplicateEmail() {
         when(customerRepository.existsByEmail("amara@example.com")).thenReturn(true);
 
-        assertThatThrownBy(() -> service.create(validRequest(BigDecimal.TEN)))
+        assertThatThrownBy(() -> service.create(validRequest(BigDecimal.TEN), null))
                 .isInstanceOf(BusinessRuleException.class);
+    }
+
+    @Test
+    void create_withNewIdempotencyKey_createsCustomerAndPersistsKey() {
+        when(idempotencyKeyRepository.findById("key-1")).thenReturn(Optional.empty());
+        when(customerRepository.existsByEmail(any())).thenReturn(false);
+        when(customerRepository.existsByPhone(any())).thenReturn(false);
+        when(customerRepository.existsByNationalId(any())).thenReturn(false);
+        when(customerMapper.toResponse(any(Customer.class))).thenReturn(
+                new CustomerResponse(UUID.randomUUID(), "Amara", "Diallo", "amara@example.com",
+                        "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
+                        CustomerStatus.ACTIVE, BigDecimal.valueOf(10000), null));
+
+        service.create(validRequest(BigDecimal.valueOf(10000)), "key-1");
+
+        org.mockito.ArgumentCaptor<IdempotencyKey> captor = org.mockito.ArgumentCaptor.forClass(IdempotencyKey.class);
+        org.mockito.Mockito.verify(idempotencyKeyRepository).save(captor.capture());
+        assertThat(captor.getValue().getKey()).isEqualTo("key-1");
+        org.mockito.Mockito.verify(customerRepository).save(any(Customer.class));
+    }
+
+    @Test
+    void create_withPreviouslySeenIdempotencyKey_returnsOriginalCustomerWithoutRecreating() {
+        UUID originalCustomerId = UUID.randomUUID();
+        Customer originalCustomer = new Customer(
+                "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
+                LocalDate.of(1990, 1, 1), "Dakar", BigDecimal.valueOf(10000));
+        when(idempotencyKeyRepository.findById("key-1"))
+                .thenReturn(Optional.of(new IdempotencyKey("key-1", originalCustomerId)));
+        when(customerRepository.findById(originalCustomerId)).thenReturn(Optional.of(originalCustomer));
+        when(customerMapper.toResponse(originalCustomer)).thenReturn(
+                new CustomerResponse(originalCustomerId, "Amara", "Diallo", "amara@example.com",
+                        "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
+                        CustomerStatus.ACTIVE, BigDecimal.valueOf(10000), null));
+
+        CustomerResponse response = service.create(validRequest(BigDecimal.valueOf(10000)), "key-1");
+
+        assertThat(response.id()).isEqualTo(originalCustomerId);
+        // The retry must be a pure read: no new customer, no uniqueness checks, no second key row.
+        org.mockito.Mockito.verify(customerRepository, org.mockito.Mockito.never()).save(any());
+        org.mockito.Mockito.verify(customerRepository, org.mockito.Mockito.never()).existsByEmail(any());
+        org.mockito.Mockito.verify(idempotencyKeyRepository, org.mockito.Mockito.never()).save(any());
     }
 
     @Test

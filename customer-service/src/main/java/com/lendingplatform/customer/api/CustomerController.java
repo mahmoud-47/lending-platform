@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -29,9 +30,16 @@ public class CustomerController {
         this.customerService = customerService;
     }
 
+    /**
+     * Idempotency-Key is optional. Supplying it makes a retried request (e.g. after a client
+     * timeout) return the original customer instead of failing on the uniqueness constraints
+     * or creating a duplicate record.
+     */
     @PostMapping
-    public ResponseEntity<CustomerResponse> create(@Valid @RequestBody CustomerRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(customerService.create(request));
+    public ResponseEntity<CustomerResponse> create(
+            @Valid @RequestBody CustomerRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(customerService.create(request, idempotencyKey));
     }
 
     @GetMapping("/{id}")

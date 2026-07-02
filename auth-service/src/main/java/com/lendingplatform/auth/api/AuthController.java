@@ -44,11 +44,15 @@ public class AuthController {
      * validating the JWT (and always overwrites, so a client-supplied value can't spoof it).
      * Hidden from the OpenAPI doc since it's an internal gateway/service contract, not something
      * an API consumer should ever set themselves - identity here comes from the Authorize token.
+     * Idempotency-Key is optional but recommended: this call fans out to customer-service, so
+     * supplying the same key on a retry (e.g. after a client-side timeout) returns the original
+     * customer instead of risking a duplicate.
      */
     @PostMapping("/me/complete-profile")
     public ResponseEntity<AuthResponse> completeProfile(
             @Parameter(hidden = true) @RequestHeader("X-User-Id") UUID userId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CompleteProfileRequest request) {
-        return ResponseEntity.ok(authService.completeProfile(userId, request));
+        return ResponseEntity.ok(authService.completeProfile(userId, request, idempotencyKey));
     }
 }

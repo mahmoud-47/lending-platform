@@ -11,7 +11,7 @@ public class CustomerServiceClientFallbackFactory implements FallbackFactory<Cus
 
     @Override
     public CustomerServiceClient create(Throwable cause) {
-        return request -> {
+        return (request, idempotencyKey) -> {
             throw new ServiceUnavailableException(
                     "customer-service is unavailable, please retry profile completion later", cause);
         };

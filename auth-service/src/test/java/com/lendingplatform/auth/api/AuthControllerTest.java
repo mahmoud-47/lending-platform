@@ -65,12 +65,12 @@ class AuthControllerTest {
                 "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
                 LocalDate.of(1990, 1, 1), "Dakar");
         AuthResponse expected = new AuthResponse("token456", Role.CUSTOMER, customerId);
-        when(authService.completeProfile(userId, request)).thenReturn(expected);
+        when(authService.completeProfile(userId, request, "idem-key")).thenReturn(expected);
 
-        ResponseEntity<AuthResponse> response = authController.completeProfile(userId, request);
+        ResponseEntity<AuthResponse> response = authController.completeProfile(userId, "idem-key", request);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isEqualTo(expected);
-        verify(authService).completeProfile(userId, request);
+        verify(authService).completeProfile(userId, request, "idem-key");
     }
 }

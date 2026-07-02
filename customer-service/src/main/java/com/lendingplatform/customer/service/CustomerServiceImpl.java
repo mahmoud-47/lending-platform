@@ -2,6 +2,7 @@ package com.lendingplatform.customer.service;
 
 import com.lendingplatform.customer.domain.CreditProfile;
 import com.lendingplatform.customer.domain.Customer;
+import com.lendingplatform.customer.domain.IdempotencyKey;
 import com.lendingplatform.customer.dto.CreditProfileResponse;
 import com.lendingplatform.customer.dto.CustomerRequest;
 import com.lendingplatform.customer.dto.CustomerResponse;
@@ -12,8 +13,10 @@ import com.lendingplatform.customer.exception.ResourceNotFoundException;
 import com.lendingplatform.customer.mapper.CustomerMapper;
 import com.lendingplatform.customer.repository.CreditProfileRepository;
 import com.lendingplatform.customer.repository.CustomerRepository;
+import com.lendingplatform.customer.repository.IdempotencyKeyRepository;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,20 +28,30 @@ public class CustomerServiceImpl implements CustomerService {
 
     private final CustomerRepository customerRepository;
     private final CreditProfileRepository creditProfileRepository;
+    private final IdempotencyKeyRepository idempotencyKeyRepository;
     private final CustomerMapper customerMapper;
 
     public CustomerServiceImpl(
             CustomerRepository customerRepository,
             CreditProfileRepository creditProfileRepository,
+            IdempotencyKeyRepository idempotencyKeyRepository,
             CustomerMapper customerMapper) {
         this.customerRepository = customerRepository;
         this.creditProfileRepository = creditProfileRepository;
+        this.idempotencyKeyRepository = idempotencyKeyRepository;
         this.customerMapper = customerMapper;
     }
 
     @Override
     @Transactional
-    public CustomerResponse create(CustomerRequest request) {
+    public CustomerResponse create(CustomerRequest request, String idempotencyKey) {
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            Optional<IdempotencyKey> existing = idempotencyKeyRepository.findById(idempotencyKey);
+            if (existing.isPresent()) {
+                return customerMapper.toResponse(findOrThrow(existing.get().getCustomerId()));
+            }
+        }
+
         if (customerRepository.existsByEmail(request.email())) {
             throw new BusinessRuleException("a customer with email '" + request.email() + "' already exists");
         }
@@ -61,6 +74,10 @@ public class CustomerServiceImpl implements CustomerService {
                 loanLimit);
         customerRepository.save(customer);
         creditProfileRepository.save(new CreditProfile(customer.getId()));
+
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            idempotencyKeyRepository.save(new IdempotencyKey(idempotencyKey, customer.getId()));
+        }
 
         return customerMapper.toResponse(customer);
     }

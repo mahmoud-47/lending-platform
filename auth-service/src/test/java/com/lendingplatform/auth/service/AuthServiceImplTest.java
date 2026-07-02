@@ -127,18 +127,35 @@ class AuthServiceImplTest {
         User user = new User("amara", "hashed", Role.CUSTOMER);
         UUID newCustomerId = UUID.randomUUID();
         when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
-        when(customerServiceClient.createCustomer(any())).thenReturn(new CustomerResponse(newCustomerId));
+        when(customerServiceClient.createCustomer(any(), any())).thenReturn(new CustomerResponse(newCustomerId));
         when(jwtTokenProvider.issueToken(any(), any(), any())).thenReturn("token456");
 
         CompleteProfileRequest request = new CompleteProfileRequest(
                 "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
                 LocalDate.of(1990, 1, 1), "Dakar");
 
-        AuthResponse response = authService.completeProfile(user.getId(), request);
+        AuthResponse response = authService.completeProfile(user.getId(), request, null);
 
         assertThat(response.token()).isEqualTo("token456");
         assertThat(response.customerId()).isEqualTo(newCustomerId);
         assertThat(user.getCustomerId()).isEqualTo(newCustomerId);
+    }
+
+    @Test
+    void completeProfile_passesIdempotencyKeyThroughToCustomerServiceClient() {
+        User user = new User("amara", "hashed", Role.CUSTOMER);
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(customerServiceClient.createCustomer(any(), eq("retry-key-123")))
+                .thenReturn(new CustomerResponse(UUID.randomUUID()));
+        when(jwtTokenProvider.issueToken(any(), any(), any())).thenReturn("token456");
+
+        CompleteProfileRequest request = new CompleteProfileRequest(
+                "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
+                LocalDate.of(1990, 1, 1), "Dakar");
+
+        authService.completeProfile(user.getId(), request, "retry-key-123");
+
+        verify(customerServiceClient).createCustomer(any(), eq("retry-key-123"));
     }
 
     @Test
@@ -149,7 +166,7 @@ class AuthServiceImplTest {
         CompleteProfileRequest request = new CompleteProfileRequest(
                 "A", "B", "a@example.com", "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar");
 
-        assertThatThrownBy(() -> authService.completeProfile(admin.getId(), request))
+        assertThatThrownBy(() -> authService.completeProfile(admin.getId(), request, null))
                 .isInstanceOf(BusinessRuleException.class);
     }
 
@@ -162,7 +179,7 @@ class AuthServiceImplTest {
         CompleteProfileRequest request = new CompleteProfileRequest(
                 "A", "B", "a@example.com", "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar");
 
-        assertThatThrownBy(() -> authService.completeProfile(user.getId(), request))
+        assertThatThrownBy(() -> authService.completeProfile(user.getId(), request, null))
                 .isInstanceOf(BusinessRuleException.class);
     }
 
@@ -174,7 +191,7 @@ class AuthServiceImplTest {
         CompleteProfileRequest request = new CompleteProfileRequest(
                 "A", "B", "a@example.com", "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar");
 
-        assertThatThrownBy(() -> authService.completeProfile(unknownId, request))
+        assertThatThrownBy(() -> authService.completeProfile(unknownId, request, null))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 }

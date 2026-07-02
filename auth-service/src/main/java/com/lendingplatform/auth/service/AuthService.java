@@ -12,5 +12,5 @@ public interface AuthService {
 
     AuthResponse login(LoginRequest request);
 
-    AuthResponse completeProfile(UUID userId, CompleteProfileRequest request);
+    AuthResponse completeProfile(UUID userId, CompleteProfileRequest request, String idempotencyKey);
 }
