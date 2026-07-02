@@ -1,0 +1,45 @@
+package com.lendingplatform.notification.service;
+
+import com.lendingplatform.notification.domain.NotificationRule;
+import com.lendingplatform.notification.dto.NotificationRuleRequest;
+import com.lendingplatform.notification.dto.NotificationRuleResponse;
+import com.lendingplatform.notification.exception.ResourceNotFoundException;
+import com.lendingplatform.notification.mapper.NotificationMapper;
+import com.lendingplatform.notification.repository.NotificationRuleRepository;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class NotificationRuleServiceImpl implements NotificationRuleService {
+
+    private final NotificationRuleRepository notificationRuleRepository;
+    private final NotificationMapper notificationMapper;
+
+    public NotificationRuleServiceImpl(NotificationRuleRepository notificationRuleRepository, NotificationMapper notificationMapper) {
+        this.notificationRuleRepository = notificationRuleRepository;
+        this.notificationMapper = notificationMapper;
+    }
+
+    @Override
+    @Transactional
+    public NotificationRuleResponse create(NotificationRuleRequest request) {
+        NotificationRule rule = new NotificationRule(request.eventType(), request.channel(), request.productId());
+        return notificationMapper.toResponse(notificationRuleRepository.save(rule));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<NotificationRuleResponse> list() {
+        return notificationRuleRepository.findAll().stream().map(notificationMapper::toResponse).toList();
+    }
+
+    @Override
+    @Transactional
+    public void disable(UUID id) {
+        NotificationRule rule = notificationRuleRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("notification rule " + id + " not found"));
+        rule.setEnabled(false);
+    }
+}
