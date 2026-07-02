@@ -7,6 +7,8 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -52,6 +54,9 @@ public class Customer extends Auditable {
     @Column(name = "loan_limit", nullable = false)
     private BigDecimal loanLimit;
 
+    // 1-28 only, so the day is valid in every month without ever needing calendar clamping.
+    @Min(1)
+    @Max(28)
     @Column(name = "consolidated_billing_day")
     private Integer consolidatedBillingDay;
 

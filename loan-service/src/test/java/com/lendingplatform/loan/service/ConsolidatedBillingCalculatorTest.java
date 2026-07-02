@@ -39,4 +39,37 @@ class ConsolidatedBillingCalculatorTest {
 
         assertThat(result).isAfterOrEqualTo(natural);
     }
+
+    /**
+     * Regression test: an anchor day of 29-31 used to throw DateTimeException in a short month
+     * (LocalDate.withDayOfMonth rejects an invalid day rather than clamping). 2026 is not a leap
+     * year, so February has only 28 days.
+     */
+    @Test
+    void clampsAnchorDay31ToLastDayOfFebruaryInNonLeapYear() {
+        LocalDate result = calculator.snapToConsolidatedDay(LocalDate.of(2026, 2, 5), 31);
+
+        assertThat(result).isEqualTo(LocalDate.of(2026, 2, 28));
+    }
+
+    @Test
+    void clampsAnchorDay31ToLastDayOfFebruaryInLeapYear() {
+        LocalDate result = calculator.snapToConsolidatedDay(LocalDate.of(2028, 2, 5), 31);
+
+        assertThat(result).isEqualTo(LocalDate.of(2028, 2, 29));
+    }
+
+    @Test
+    void clampsAnchorDay30ToLastDayOfFebruary() {
+        LocalDate result = calculator.snapToConsolidatedDay(LocalDate.of(2026, 2, 5), 30);
+
+        assertThat(result).isEqualTo(LocalDate.of(2026, 2, 28));
+    }
+
+    @Test
+    void doesNotClampWhenAnchorDayIsValidForTheMonth() {
+        LocalDate result = calculator.snapToConsolidatedDay(LocalDate.of(2026, 1, 5), 31);
+
+        assertThat(result).isEqualTo(LocalDate.of(2026, 1, 31));
+    }
 }

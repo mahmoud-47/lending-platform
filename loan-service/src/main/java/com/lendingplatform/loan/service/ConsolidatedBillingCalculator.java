@@ -12,7 +12,10 @@ import org.springframework.stereotype.Service;
 public class ConsolidatedBillingCalculator {
 
     public LocalDate snapToConsolidatedDay(LocalDate naturalDueDate, int consolidatedBillingDay) {
-        LocalDate candidate = naturalDueDate.withDayOfMonth(consolidatedBillingDay);
+        // consolidatedBillingDay is documented as 1-28 so it's valid in every month, but clamp
+        // defensively anyway (e.g. day 30/31 in February) rather than let withDayOfMonth throw.
+        int clampedDay = Math.min(consolidatedBillingDay, naturalDueDate.lengthOfMonth());
+        LocalDate candidate = naturalDueDate.withDayOfMonth(clampedDay);
         return candidate.isBefore(naturalDueDate) ? candidate.plusMonths(1) : candidate;
     }
 }
