@@ -45,7 +45,7 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessRuleException("username '" + request.username() + "' is already taken");
         }
 
-        User user = new User(request.username(), passwordEncoder.encode(request.password()), request.role());
+        User user = new User(request.username(), passwordEncoder.encode(request.password()), Role.CUSTOMER);
         userRepository.save(user);
 
         return toAuthResponse(user);

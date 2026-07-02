@@ -3,6 +3,7 @@ package com.lendingplatform.auth.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -25,6 +26,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -53,7 +55,7 @@ class AuthServiceImplTest {
 
     @Test
     void register_createsUserAndIssuesToken() {
-        RegisterRequest request = new RegisterRequest("amara", "password123", Role.CUSTOMER);
+        RegisterRequest request = new RegisterRequest("amara", "password123");
         when(userRepository.existsByUsername("amara")).thenReturn(false);
         when(passwordEncoder.encode("password123")).thenReturn("hashed");
         when(jwtTokenProvider.issueToken(any(), any(), any())).thenReturn("token123");
@@ -67,10 +69,26 @@ class AuthServiceImplTest {
     }
 
     @Test
+    void register_alwaysCreatesCustomerRoleRegardlessOfAnyOtherInput() {
+        // RegisterRequest deliberately has no role field, so this proves self-registration can
+        // never produce an ADMIN account - there is no server-side path for a caller to escalate.
+        when(userRepository.existsByUsername("newperson")).thenReturn(false);
+        when(passwordEncoder.encode("password123")).thenReturn("hashed");
+        when(jwtTokenProvider.issueToken(any(), eq(Role.CUSTOMER), any())).thenReturn("token123");
+
+        AuthResponse response = authService.register(new RegisterRequest("newperson", "password123"));
+
+        assertThat(response.role()).isEqualTo(Role.CUSTOMER);
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(captor.capture());
+        assertThat(captor.getValue().getRole()).isEqualTo(Role.CUSTOMER);
+    }
+
+    @Test
     void register_rejectsDuplicateUsername() {
         when(userRepository.existsByUsername("amara")).thenReturn(true);
 
-        assertThatThrownBy(() -> authService.register(new RegisterRequest("amara", "password123", Role.ADMIN)))
+        assertThatThrownBy(() -> authService.register(new RegisterRequest("amara", "password123")))
                 .isInstanceOf(BusinessRuleException.class);
     }
 

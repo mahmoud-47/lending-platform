@@ -35,7 +35,7 @@ class AuthControllerTest {
 
     @Test
     void register_returnsCreatedWithBody() {
-        RegisterRequest request = new RegisterRequest("amara", "password123", Role.CUSTOMER);
+        RegisterRequest request = new RegisterRequest("amara", "password123");
         AuthResponse expected = new AuthResponse("token123", Role.CUSTOMER, null);
         when(authService.register(request)).thenReturn(expected);
 

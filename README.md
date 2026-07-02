@@ -164,8 +164,9 @@ To try the self-service registration flow instead of the seeded users:
 
 ```bash
 curl -s -X POST http://localhost:8080/auth/register -H "Content-Type: application/json" \
-  -d '{"username":"newcustomer","password":"password123","role":"CUSTOMER"}'
-# -> returns a JWT with customerId: null
+  -d '{"username":"newcustomer","password":"password123"}'
+# -> registration always creates a CUSTOMER account (no role field - there's no server-side
+# path for a caller to self-elevate to ADMIN); returns a JWT with customerId: null
 
 curl -s -X POST http://localhost:8080/auth/me/complete-profile \
   -H "Authorization: Bearer <token from register>" -H "Content-Type: application/json" \
