@@ -46,7 +46,11 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.quartz.JobDataMap;
+import org.quartz.JobDetail;
 import org.quartz.JobExecutionContext;
+import org.quartz.JobKey;
+import org.quartz.Scheduler;
+import org.quartz.Trigger;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -77,6 +81,12 @@ class OverdueSweepJobTest {
 
     @Mock
     private JobExecutionContext context;
+
+    @Mock
+    private Scheduler scheduler;
+
+    @Mock
+    private JobDetail jobDetail;
 
     private OverdueSweepJob job;
 
@@ -245,14 +255,20 @@ class OverdueSweepJobTest {
         when(loanRepository.findByStatus(LoanStatus.OVERDUE)).thenReturn(List.of());
         when(loanRepository.findById(loan.getId())).thenReturn(Optional.empty());
         when(context.getMergedJobDataMap()).thenReturn(new JobDataMap());
+        when(context.getScheduler()).thenReturn(scheduler);
+        when(context.getJobDetail()).thenReturn(jobDetail);
+        when(jobDetail.getKey()).thenReturn(JobKey.jobKey("overdueSweep"));
 
         job.execute(context);
 
+        // Regression: a loan-level failure must fail the whole run and schedule a retry, not be
+        // silently recorded as COMPLETED (see AbstractSweepJob.execute()).
         ArgumentCaptor<SweepRun> captor = ArgumentCaptor.forClass(SweepRun.class);
         verify(sweepRunRepository, times(2)).save(captor.capture());
-        SweepRun completed = captor.getAllValues().get(1);
-        assertThat(completed.getStatus()).isEqualTo(SweepRunStatus.COMPLETED);
-        assertThat(completed.getLoansProcessed()).isEqualTo(0);
-        assertThat(completed.getLoansFailed()).isEqualTo(1);
+        SweepRun failed = captor.getAllValues().get(1);
+        assertThat(failed.getStatus()).isEqualTo(SweepRunStatus.FAILED);
+        assertThat(failed.getLoansProcessed()).isEqualTo(0);
+        assertThat(failed.getLoansFailed()).isEqualTo(1);
+        verify(scheduler).scheduleJob(any(Trigger.class));
     }
 }

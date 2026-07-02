@@ -68,7 +68,7 @@ class AbstractSweepJobTest {
 
     @Test
     void execute_happyPath_savesRunningThenCompleted() throws JobExecutionException {
-        job.resultToReturn = new SweepResult(5, 1);
+        job.resultToReturn = new SweepResult(5, 0);
         when(context.getMergedJobDataMap()).thenReturn(new JobDataMap());
 
         job.execute(context);
@@ -80,7 +80,45 @@ class AbstractSweepJobTest {
         verify(sweepRunRepository, atLeastOnce()).save(captor.capture());
         SweepRun finalState = captor.getValue();
         assertThat(finalState.getLoansProcessed()).isEqualTo(5);
-        assertThat(finalState.getLoansFailed()).isEqualTo(1);
+        assertThat(finalState.getLoansFailed()).isEqualTo(0);
+    }
+
+    /**
+     * Regression test for a real bug: doExecute() catches per-loan exceptions internally and
+     * always returns a normal SweepResult, so it never throws even when every candidate loan
+     * failed. Without the fix, this scenario was silently recorded as COMPLETED and no retry
+     * was ever scheduled - the sweep would appear healthy while making zero real progress.
+     */
+    @Test
+    void execute_someLoansFailedWithoutDoExecuteThrowing_marksRunFailedAndSchedulesRetry() throws Exception {
+        job.resultToReturn = new SweepResult(3, 2);
+        JobDataMap dataMap = new JobDataMap();
+        dataMap.put("attemptNumber", 1);
+        when(context.getMergedJobDataMap()).thenReturn(dataMap);
+        when(context.getScheduler()).thenReturn(scheduler);
+        when(context.getJobDetail()).thenReturn(jobDetail);
+        when(jobDetail.getKey()).thenReturn(JobKey.jobKey("someJob"));
+
+        job.execute(context);
+
+        assertThat(savedStatuses).containsExactly(SweepRunStatus.RUNNING, SweepRunStatus.FAILED);
+        verify(scheduler).scheduleJob(any(Trigger.class));
+    }
+
+    @Test
+    void execute_everyLoanFailedWithoutDoExecuteThrowing_marksRunFailedAndSchedulesRetry() throws Exception {
+        job.resultToReturn = new SweepResult(0, 4);
+        JobDataMap dataMap = new JobDataMap();
+        dataMap.put("attemptNumber", 1);
+        when(context.getMergedJobDataMap()).thenReturn(dataMap);
+        when(context.getScheduler()).thenReturn(scheduler);
+        when(context.getJobDetail()).thenReturn(jobDetail);
+        when(jobDetail.getKey()).thenReturn(JobKey.jobKey("someJob"));
+
+        job.execute(context);
+
+        assertThat(savedStatuses).containsExactly(SweepRunStatus.RUNNING, SweepRunStatus.FAILED);
+        verify(scheduler).scheduleJob(any(Trigger.class));
     }
 
     @Test

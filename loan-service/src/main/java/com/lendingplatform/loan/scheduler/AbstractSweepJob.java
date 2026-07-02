@@ -60,6 +60,17 @@ public abstract class AbstractSweepJob implements Job {
 
         try {
             SweepResult result = doExecute();
+            if (result.failed() > 0) {
+                // doExecute() catches per-loan exceptions internally so it never throws itself;
+                // without this check a run where every loan failed would still be recorded as
+                // COMPLETED and never retried. Any failure marks the whole run FAILED so the
+                // retry (and, ultimately, SweepHealthCheckJob) mechanisms actually engage -
+                // safe to retry the entire job since every loan-level operation is idempotent.
+                run.setLoansProcessed(result.processed());
+                run.setLoansFailed(result.failed());
+                throw new IllegalStateException(
+                        result.failed() + " of " + (result.processed() + result.failed()) + " loans failed");
+            }
             run.complete(result.processed(), result.failed());
             sweepRunRepository.save(run);
             log.info("{} attempt {} completed: {} processed, {} failed", jobName(), attemptNumber, result.processed(), result.failed());
