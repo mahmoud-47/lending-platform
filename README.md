@@ -1,0 +1,230 @@
+# Lending Platform
+
+A microservices-based Java lending platform: loan product configuration, disbursement,
+repayment, credit scoring, and event-driven notifications, built with Spring Boot 3.3 and
+Spring Cloud.
+
+## Contents
+
+- [Architecture Overview](#architecture-overview)
+- [Prerequisites](#prerequisites)
+- [Running with Docker Compose](#running-with-docker-compose-recommended)
+- [Running Locally Without Docker](#running-locally-without-docker)
+- [Seed Data](#seed-data)
+- [Trying It Out](#trying-it-out)
+- [API Documentation](#api-documentation)
+- [Observability](#observability)
+- [Running Tests](#running-tests)
+- [Project Layout](#project-layout)
+
+## Architecture Overview
+
+Seven independently deployable services, each owning its own database:
+
+| Service | Port | Responsibility |
+|---|---|---|
+| `service-registry` | 8761 | Eureka service discovery |
+| `api-gateway` | 8080 | Single entry point; validates JWTs, forwards identity headers, routes to services, circuit breakers |
+| `auth-service` | 8085 | User registration, login, JWT issuing |
+| `product-service` | 8081 | Loan product catalog and fee configuration |
+| `customer-service` | 8082 | Customer profiles, loan limits, credit scoring |
+| `loan-service` | 8083 | Disbursement, repayment, fee calculation, sweep jobs |
+| `notification-service` | 8084 | Event-driven notification templates, rules, and dispatch |
+
+**Only `api-gateway` and `service-registry` are reachable from outside Docker.** Every other
+service is internal-only; the gateway is the sole point where JWTs are validated, so nothing
+else can reach a service to forge an identity header.
+
+Services talk to each other two ways:
+- **Synchronous (OpenFeign, Eureka-resolved, Resilience4j circuit breakers):** loan-service
+  reads product/customer data before disbursing a loan; auth-service calls customer-service
+  once, when a self-registered user completes their profile.
+- **Asynchronous (RabbitMQ, `loan.events` topic exchange):** loan-service publishes loan
+  lifecycle events; notification-service and customer-service each consume them independently
+  to send notifications and keep credit profiles current, respectively.
+
+Key design points, in brief (see inline code comments and Javadoc-style notes for the reasoning
+behind each):
+- **Loan state machine** enforces legal transitions only (`OPEN` → `OVERDUE` → `WRITTEN_OFF`,
+  `OPEN` → `CLOSED`/`CANCELLED`).
+- **Installment scheduling** absorbs both date and money rounding remainders into the last
+  installment, so flexible tenure and fixed installment counts always combine safely.
+- **Sweep jobs** (Quartz, JDBC-backed so schedules survive restarts) retry on failure (15 min
+  apart, up to 3 attempts) and are idempotent: fee charges are keyed by
+  `(loan, fee type, day)`, so a retried run never double-charges. An hourly self-check job
+  detects a sweep that never completed and logs an alert (mocked — no real paging integration).
+- **Credit scoring** is a simple deterministic formula (see `CreditProfile` in customer-service)
+  recalculated from loan events, not a synchronous call from loan-service.
+- **JWT** is HS256, validated once at the gateway (never re-validated downstream); downstream
+  services trust `X-User-Id` / `X-User-Role` / `X-Customer-Id` headers because they're
+  unreachable except through the gateway.
+
+## Prerequisites
+
+- Docker and Docker Compose (recommended path)
+- OR, to run without Docker: Java 21, Maven 3.9+, and local PostgreSQL 16 + RabbitMQ 3 instances
+
+## Running with Docker Compose (recommended)
+
+```bash
+docker compose up --build
+```
+
+This builds all seven services and starts Postgres (with all five databases created
+automatically via `infra/postgres-init`), RabbitMQ, Zipkin, Prometheus, Grafana, and the
+platform itself. First build downloads a fair amount (base images + Maven dependencies), so
+expect several minutes on a cold cache — subsequent builds are much faster.
+
+Once it's up:
+- API entry point: `http://localhost:8080`
+- Eureka dashboard: `http://localhost:8761`
+- RabbitMQ management UI: `http://localhost:15672` (guest/guest)
+- Zipkin: `http://localhost:9411`
+- Prometheus: `http://localhost:9090`
+- Grafana: `http://localhost:3000` (admin/admin)
+
+To send real emails via the EMAIL notification channel, set `MAIL_USERNAME` and `MAIL_PASSWORD`
+(e.g. a Mailtrap sandbox inbox) as environment variables before running `docker compose up`.
+Without them, EMAIL sends fail gracefully and are recorded as `FAILED` in `notification_logs`
+— nothing else in the platform depends on it.
+
+To stop everything: `docker compose down` (add `-v` to also drop the Postgres volume).
+
+## Running Locally Without Docker
+
+Each service reads its infrastructure locations from environment variables with sensible
+`localhost` defaults (see each service's `application.yml`), so with Postgres and RabbitMQ
+running locally you can just:
+
+```bash
+mvn -pl service-registry spring-boot:run   # start first
+mvn -pl auth-service spring-boot:run
+mvn -pl product-service spring-boot:run
+mvn -pl customer-service spring-boot:run
+mvn -pl loan-service spring-boot:run
+mvn -pl notification-service spring-boot:run
+mvn -pl api-gateway spring-boot:run         # start last
+```
+
+Create the five databases first (`auth_db`, `product_db`, `customer_db`, `loan_db`,
+`notification_db`) — each service creates its own tables automatically via Flyway on startup.
+
+## Seed Data
+
+Every service ships a `V2__seed_demo_*.sql` Flyway migration that runs automatically on first
+startup, so the platform is explorable immediately without any manual setup:
+
+- **product-service**: two products — `QuickLoan30D` (30-day fixed, lump sum) and
+  `InstallmentLoan6M` (6-month fixed, 3 instalments), each with realistic fees configured.
+- **customer-service**: two customers — Amara Diallo (individual billing) and Kwame Mensah
+  (consolidated billing, anchored to the 25th of the month), each with a fresh credit profile.
+- **auth-service**: an `admin` user (`ADMIN` role) and an `amara` user (`CUSTOMER` role, linked
+  to the Amara Diallo customer record above). Both passwords are `password123`.
+- **notification-service**: templates and enabled rules for every event type, on EMAIL (all
+  events) and SMS (payment-due and overdue reminders).
+
+## Trying It Out
+
+All requests below go through the gateway on port 8080.
+
+```bash
+# 1. Log in as the seeded admin
+TOKEN=$(curl -s -X POST http://localhost:8080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"password123"}' | python3 -c "import sys,json;print(json.load(sys.stdin)['token'])")
+
+# 2. List the seeded products
+curl -s http://localhost:8080/api/v1/products -H "Authorization: Bearer $TOKEN"
+
+# 3. Disburse a loan against the seeded customer Amara Diallo
+curl -s -X POST http://localhost:8080/api/v1/loans -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "customerId":"11111111-1111-1111-1111-111111111111",
+    "productId":"33333333-3333-3333-3333-333333333333",
+    "principalAmount":2000
+  }'
+
+# 4. Record a repayment (use the loan id returned above)
+curl -s -X POST http://localhost:8080/api/v1/loans/<loanId>/repayments \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"amount":2050,"reference":"DEMO-REF-1","channel":"MOBILE_MONEY"}'
+
+# 5. Check the customer's credit profile updated
+curl -s http://localhost:8080/api/v1/customers/11111111-1111-1111-1111-111111111111/credit-profile \
+  -H "Authorization: Bearer $TOKEN"
+
+# 6. Check the notification that fired for the disbursement
+curl -s "http://localhost:8080/api/v1/notification-logs?loanId=<loanId>" -H "Authorization: Bearer $TOKEN"
+
+# Manually trigger a sweep job instead of waiting for its nightly schedule
+curl -s -X POST http://localhost:8080/api/v1/loans/sweep/overdue -H "Authorization: Bearer $TOKEN"
+```
+
+To try the self-service registration flow instead of the seeded users:
+
+```bash
+curl -s -X POST http://localhost:8080/auth/register -H "Content-Type: application/json" \
+  -d '{"username":"newcustomer","password":"password123","role":"CUSTOMER"}'
+# -> returns a JWT with customerId: null
+
+curl -s -X POST http://localhost:8080/auth/me/complete-profile \
+  -H "Authorization: Bearer <token from register>" -H "Content-Type: application/json" \
+  -d '{"firstName":"New","lastName":"Customer","email":"new@example.com","phone":"+221700000099","nationalId":"NID999","dateOfBirth":"1995-01-01","address":"Dakar"}'
+# -> returns a refreshed JWT with a real customerId
+```
+
+## API Documentation
+
+Each service exposes its own OpenAPI spec at `/v3/api-docs` and Swagger UI at
+`/swagger-ui.html`. The gateway aggregates all of them into a single Swagger UI:
+
+`http://localhost:8080/swagger-ui.html`
+
+## Observability
+
+- **Structured logs**: every service logs JSON (via `logstash-logback-encoder`) with `traceId`/
+  `spanId` fields, ready to ship to any log aggregator.
+- **Distributed tracing**: every request gets a trace exported to Zipkin
+  (`http://localhost:9411`) — Feign calls and RabbitMQ messages propagate trace context across
+  service boundaries, so a single loan disbursement shows up as one connected trace.
+- **Metrics**: every service exposes `/actuator/prometheus`; Prometheus scrapes all of them
+  every 15s (config in `infra/prometheus/prometheus.yml`); Grafana can point at Prometheus as
+  a data source to build dashboards.
+- **Health**: `/actuator/health` on every service reports database, RabbitMQ (where relevant),
+  and — for loan-service — the sweep-job confirmation status.
+
+## Running Tests
+
+```bash
+mvn test
+```
+
+Runs the full unit test suite across all seven modules (90+ tests) — no Docker or database
+required, since the tests that touch business logic use plain mocks, and the pure calculation
+logic (fee formulas, installment scheduling, credit scoring, consolidated billing) is tested
+directly with no dependencies at all.
+
+## Project Layout
+
+```
+lending-platform/
+├── service-registry/       Eureka server
+├── api-gateway/             Single entry point, JWT validation, routing
+├── auth-service/            Registration, login, JWT issuing
+├── product-service/         Loan product catalog and fees
+├── customer-service/        Customers, loan limits, credit scoring
+├── loan-service/            Core loan engine and sweep jobs
+├── notification-service/    Templates, rules, and channel dispatch
+├── infra/
+│   ├── postgres-init/       Creates the 5 databases on first Postgres startup
+│   └── prometheus/          Prometheus scrape config
+└── docker-compose.yml
+```
+
+Each service follows the same internal layout: `domain` (JPA entities and enums),
+`repository`, `service` (business logic), `dto`, `mapper` (MapStruct), `api` (REST
+controllers), and `exception` (a `@RestControllerAdvice`-based error handler). Design
+rationale for the less obvious decisions is documented as a short comment at the point of the
+decision (state machine, fee formulas, sweep-job retry/idempotency, JWT header forwarding,
+etc.) rather than in a separate document, so it stays next to the code it explains.
