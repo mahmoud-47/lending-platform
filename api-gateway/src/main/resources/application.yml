@@ -6,6 +6,11 @@ spring:
     name: api-gateway
   cloud:
     gateway:
+      httpclient:
+        pool:
+          type: elastic
+          max-connections: ${GATEWAY_HTTP_CLIENT_MAX_CONNECTIONS:500}
+          max-idle-time: ${GATEWAY_HTTP_CLIENT_MAX_IDLE_TIME:15s}
       x-forwarded:
         # The docs-aggregation routes rewrite /<service>/v3/api-docs -> /v3/api-docs, which
         # would otherwise leak an X-Forwarded-Prefix that doesn't apply to the real (unprefixed)
