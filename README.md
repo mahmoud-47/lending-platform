@@ -6,97 +6,32 @@ Spring Cloud.
 
 ## Contents
 
-- [Technology Stack](#technology-stack)
-- [Architecture Overview](#architecture-overview)
-- [Prerequisites](#prerequisites)
-- [Running with Docker Compose](#running-with-docker-compose-recommended)
-- [Running Locally Without Docker](#running-locally-without-docker)
-- [Seed Data](#seed-data)
-- [Trying It Out](#trying-it-out)
+- [Setup Instructions](#setup-instructions)
+  - [Prerequisites](#prerequisites)
+  - [Running with Docker Compose](#running-with-docker-compose-recommended)
+  - [Running Locally Without Docker](#running-locally-without-docker)
+  - [Seed Data](#seed-data)
+  - [Running Tests](#running-tests)
 - [API Documentation](#api-documentation)
-- [Observability](#observability)
-- [Connection & Thread Pools](#connection--thread-pools)
-- [Running Tests](#running-tests)
-- [Test Coverage](#test-coverage)
-- [Project Layout](#project-layout)
+  - [Interactive API Docs (Swagger)](#interactive-api-docs-swagger)
+  - [Trying It Out](#trying-it-out)
+- [Architectural Overview](#architectural-overview)
+  - [Technology Stack](#technology-stack)
+  - [Services and Communication](#services-and-communication)
+  - [System Diagram](#system-diagram)
+  - [Observability](#observability)
+  - [Connection and Thread Pools](#connection-and-thread-pools)
+  - [Test Coverage](#test-coverage)
+  - [Project Layout](#project-layout)
 
-## Technology Stack
+## Setup Instructions
 
-| Concern | Choice | Version |
-|---|---|---|
-| Runtime | Java | 21 |
-| Framework | Spring Boot | 3.3.4 |
-| Cloud | Spring Cloud | 2023.0.3 |
-| Service Discovery | Netflix Eureka | via Spring Cloud |
-| API Gateway | Spring Cloud Gateway | via Spring Cloud |
-| Inter-service REST | OpenFeign | via Spring Cloud |
-| Fault Tolerance | Resilience4j (circuit breaker) | via Spring Cloud |
-| Authentication | Spring Security + JWT (jjwt) | via Spring Boot |
-| Password Hashing | BCrypt (Spring Security) | via Spring Boot |
-| Async Messaging | RabbitMQ + spring-rabbit | 3.x |
-| Database | PostgreSQL | 16 |
-| ORM | Spring Data JPA + Hibernate | via Boot |
-| Schema Migration | Flyway | 10.x |
-| DTO Mapping | MapStruct | 1.6.2 |
-| Boilerplate | Lombok | 1.18.34 |
-| Scheduled Jobs | Quartz (JDBC store) | via Boot |
-| API Documentation | springdoc-openapi | 2.6.0 |
-| Metrics | Micrometer + Prometheus | via Boot |
-| Distributed Tracing | Micrometer Tracing (OTel) + Zipkin | via Boot |
-| Structured Logging | logstash-logback-encoder | 7.4 |
-| Unit Testing | JUnit 5 + Mockito | via Boot |
-| Coverage | JaCoCo | 0.8.12 |
-| Build | Maven (multi-module) | 3.9.x |
-| Containerisation | Docker + Docker Compose | — |
-
-## Architecture Overview
-
-Seven independently deployable services, each owning its own database:
-
-| Service | Port | Responsibility |
-|---|---|---|
-| `service-registry` | 8761 | Eureka service discovery |
-| `api-gateway` | 8080 | Single entry point; validates JWTs, forwards identity headers, routes to services, circuit breakers |
-| `auth-service` | 8085 | User registration, login, JWT issuing |
-| `product-service` | 8081 | Loan product catalog and fee configuration |
-| `customer-service` | 8082 | Customer profiles, loan limits, credit scoring |
-| `loan-service` | 8083 | Disbursement, repayment, fee calculation, sweep jobs |
-| `notification-service` | 8084 | Event-driven notification templates, rules, and dispatch |
-
-**Only `api-gateway` and `service-registry` are reachable from outside Docker.** Every other
-service is internal-only; the gateway is the sole point where JWTs are validated, so nothing
-else can reach a service to forge an identity header.
-
-Services talk to each other two ways:
-- **Synchronous (OpenFeign, Eureka-resolved, Resilience4j circuit breakers):** loan-service
-  reads product/customer data before disbursing a loan; auth-service calls customer-service
-  once, when a self-registered user completes their profile.
-- **Asynchronous (RabbitMQ, `loan.events` topic exchange):** loan-service publishes loan
-  lifecycle events; notification-service and customer-service each consume them independently
-  to send notifications and keep credit profiles current, respectively.
-
-Key design points, in brief (see inline code comments and Javadoc-style notes for the reasoning
-behind each):
-- **Loan state machine** enforces legal transitions only (`OPEN` → `OVERDUE` → `WRITTEN_OFF`,
-  `OPEN` → `CLOSED`/`CANCELLED`).
-- **Installment scheduling** absorbs both date and money rounding remainders into the last
-  installment, so flexible tenure and fixed installment counts always combine safely.
-- **Sweep jobs** (Quartz, JDBC-backed so schedules survive restarts) retry on failure (15 min
-  apart, up to 3 attempts) and are idempotent: fee charges are keyed by
-  `(loan, fee type, day)`, so a retried run never double-charges. An hourly self-check job
-  detects a sweep that never completed and logs an alert (mocked — no real paging integration).
-- **Credit scoring** is a simple deterministic formula (see `CreditProfile` in customer-service)
-  recalculated from loan events, not a synchronous call from loan-service.
-- **JWT** is HS256, validated once at the gateway (never re-validated downstream); downstream
-  services trust `X-User-Id` / `X-User-Role` / `X-Customer-Id` headers because they're
-  unreachable except through the gateway.
-
-## Prerequisites
+### Prerequisites
 
 - Docker and Docker Compose (recommended path)
 - OR, to run without Docker: Java 21, Maven 3.9+, and local PostgreSQL 16 + RabbitMQ 3 instances
 
-## Running with Docker Compose (recommended)
+### Running with Docker Compose (recommended)
 
 Copy `.env.example` to `.env` (the working defaults are fine for local use):
 
@@ -128,7 +63,7 @@ beyond local/demo use.
 
 To stop everything: `docker compose down` (add `-v` to also drop the Postgres volume).
 
-## Running Locally Without Docker
+### Running Locally Without Docker
 
 Each service reads its infrastructure locations from environment variables with sensible
 `localhost` defaults (see each service's `application.yml`), so with Postgres and RabbitMQ
@@ -147,7 +82,7 @@ mvn -pl api-gateway spring-boot:run         # start last
 Create the five databases first (`auth_db`, `product_db`, `customer_db`, `loan_db`,
 `notification_db`) — each service creates its own tables automatically via Flyway on startup.
 
-## Seed Data
+### Seed Data
 
 Every service ships a `V2__seed_demo_*.sql` Flyway migration that runs automatically on first
 startup, so the platform is explorable immediately without any manual setup:
@@ -161,7 +96,33 @@ startup, so the platform is explorable immediately without any manual setup:
 - **notification-service**: templates and enabled rules for every event type, on EMAIL (all
   events) and SMS (payment-due and overdue reminders).
 
-## Trying It Out
+### Running Tests
+
+```bash
+mvn test
+```
+
+Runs the full unit test suite across all seven modules (224 tests) — no Docker or database
+required, since every test is a plain unit test built on JUnit 5, Mockito, and AssertJ (no
+Spring context, no MockMvc, no Testcontainers anywhere in the suite). Business logic that talks
+to a repository, Feign client, or messaging component is tested with mocked collaborators; pure
+calculation logic (fee formulas, installment scheduling, credit scoring, consolidated billing,
+the loan state machine) is tested directly with no dependencies at all. Coverage numbers are in
+[Test Coverage](#test-coverage) below.
+
+## API Documentation
+
+### Interactive API Docs (Swagger)
+
+Each service exposes its own OpenAPI spec at `/v3/api-docs` and Swagger UI at
+`/swagger-ui.html`. The gateway aggregates all of them into a single Swagger UI:
+
+`http://localhost:8080/swagger-ui.html`
+
+Click **Authorize** and paste a JWT (obtained from `/auth/login`, see below) to have it applied
+automatically to every subsequent "Try it out" call.
+
+### Trying It Out
 
 All requests below go through the gateway on port 8080.
 
@@ -212,14 +173,84 @@ curl -s -X POST http://localhost:8080/auth/me/complete-profile \
 # -> returns a refreshed JWT with a real customerId
 ```
 
-## API Documentation
+## Architectural Overview
 
-Each service exposes its own OpenAPI spec at `/v3/api-docs` and Swagger UI at
-`/swagger-ui.html`. The gateway aggregates all of them into a single Swagger UI:
+### Technology Stack
 
-`http://localhost:8080/swagger-ui.html`
+| Concern | Choice | Version |
+|---|---|---|
+| Runtime | Java | 21 |
+| Framework | Spring Boot | 3.3.4 |
+| Cloud | Spring Cloud | 2023.0.3 |
+| Service Discovery | Netflix Eureka | via Spring Cloud |
+| API Gateway | Spring Cloud Gateway | via Spring Cloud |
+| Inter-service REST | OpenFeign | via Spring Cloud |
+| Fault Tolerance | Resilience4j (circuit breaker) | via Spring Cloud |
+| Authentication | Spring Security + JWT (jjwt) | via Spring Boot |
+| Password Hashing | BCrypt (Spring Security) | via Spring Boot |
+| Async Messaging | RabbitMQ + spring-rabbit | 3.x |
+| Database | PostgreSQL | 16 |
+| ORM | Spring Data JPA + Hibernate | via Boot |
+| Schema Migration | Flyway | 10.x |
+| DTO Mapping | MapStruct | 1.6.2 |
+| Boilerplate | Lombok | 1.18.34 |
+| Scheduled Jobs | Quartz (JDBC store) | via Boot |
+| API Documentation | springdoc-openapi | 2.6.0 |
+| Metrics | Micrometer + Prometheus | via Boot |
+| Distributed Tracing | Micrometer Tracing (OTel) + Zipkin | via Boot |
+| Structured Logging | logstash-logback-encoder | 7.4 |
+| Unit Testing | JUnit 5 + Mockito | via Boot |
+| Coverage | JaCoCo | 0.8.12 |
+| Build | Maven (multi-module) | 3.9.x |
+| Containerisation | Docker + Docker Compose | — |
 
-## Observability
+### Services and Communication
+
+Seven independently deployable services, each owning its own database:
+
+| Service | Port | Responsibility |
+|---|---|---|
+| `service-registry` | 8761 | Eureka service discovery |
+| `api-gateway` | 8080 | Single entry point; validates JWTs, forwards identity headers, routes to services, circuit breakers |
+| `auth-service` | 8085 | User registration, login, JWT issuing |
+| `product-service` | 8081 | Loan product catalog and fee configuration |
+| `customer-service` | 8082 | Customer profiles, loan limits, credit scoring |
+| `loan-service` | 8083 | Disbursement, repayment, fee calculation, sweep jobs |
+| `notification-service` | 8084 | Event-driven notification templates, rules, and dispatch |
+
+**Only `api-gateway` and `service-registry` are reachable from outside Docker.** Every other
+service is internal-only; the gateway is the sole point where JWTs are validated, so nothing
+else can reach a service to forge an identity header.
+
+Services talk to each other two ways:
+- **Synchronous (OpenFeign, Eureka-resolved, Resilience4j circuit breakers):** loan-service
+  reads product/customer data before disbursing a loan; auth-service calls customer-service
+  once, when a self-registered user completes their profile.
+- **Asynchronous (RabbitMQ, `loan.events` topic exchange):** loan-service publishes loan
+  lifecycle events; notification-service and customer-service each consume them independently
+  to send notifications and keep credit profiles current, respectively.
+
+Key design points, in brief (see inline code comments and Javadoc-style notes for the reasoning
+behind each):
+- **Loan state machine** enforces legal transitions only (`OPEN` → `OVERDUE` → `WRITTEN_OFF`,
+  `OPEN` → `CLOSED`/`CANCELLED`).
+- **Installment scheduling** absorbs both date and money rounding remainders into the last
+  installment, so flexible tenure and fixed installment counts always combine safely.
+- **Sweep jobs** (Quartz, JDBC-backed so schedules survive restarts) retry on failure (15 min
+  apart, up to 3 attempts) and are idempotent: fee charges are keyed by
+  `(loan, fee type, day)`, so a retried run never double-charges. An hourly self-check job
+  detects a sweep that never completed and logs an alert (mocked — no real paging integration).
+- **Credit scoring** is a simple deterministic formula (see `CreditProfile` in customer-service)
+  recalculated from loan events, not a synchronous call from loan-service.
+- **JWT** is HS256, validated once at the gateway (never re-validated downstream); downstream
+  services trust `X-User-Id` / `X-User-Role` / `X-Customer-Id` headers because they're
+  unreachable except through the gateway.
+
+### System Diagram
+
+<!-- TODO: architecture diagram image goes here -->
+
+### Observability
 
 - **Structured logs**: every service logs JSON (via `logstash-logback-encoder`) with `traceId`/
   `spanId` fields, ready to ship to any log aggregator.
@@ -232,7 +263,7 @@ Each service exposes its own OpenAPI spec at `/v3/api-docs` and Swagger UI at
 - **Health**: `/actuator/health` on every service reports database, RabbitMQ (where relevant),
   and — for loan-service — the sweep-job confirmation status.
 
-## Connection & Thread Pools
+### Connection and Thread Pools
 
 Every pool below runs on an explicit, named configuration rather than Spring Boot's implicit
 defaults, so sizing is visible and tunable via `.env` instead of hidden. All values are safe
@@ -253,20 +284,7 @@ anonymous `HikariPool-1`. The gateway is reactive (Netty/WebFlux), so it has no 
 request-thread pool to size — its equivalent tuning knob is the connection pool used for
 outbound calls to downstream services.
 
-## Running Tests
-
-```bash
-mvn test
-```
-
-Runs the full unit test suite across all seven modules (224 tests) — no Docker or database
-required, since every test is a plain unit test built on JUnit 5, Mockito, and AssertJ (no
-Spring context, no MockMvc, no Testcontainers anywhere in the suite). Business logic that talks
-to a repository, Feign client, or messaging component is tested with mocked collaborators; pure
-calculation logic (fee formulas, installment scheduling, credit scoring, consolidated billing,
-the loan state machine) is tested directly with no dependencies at all.
-
-## Test Coverage
+### Test Coverage
 
 Coverage is measured with [JaCoCo](https://www.jacoco.org/jacoco/) (`jacoco-maven-plugin`,
 wired into the root `pom.xml`), instrumented automatically on every `mvn test` run. Each
@@ -290,7 +308,7 @@ awkward-to-test infrastructure dependencies.
 | service-registry | n/a — its only class is the excluded `@EnableEurekaServer` bootstrap class; covered instead by a context-load smoke test |
 | **Combined** | **93.9%** (1212/1291 measurable lines) |
 
-## Project Layout
+### Project Layout
 
 ```
 lending-platform/
