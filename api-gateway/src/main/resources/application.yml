@@ -129,6 +129,7 @@ resilience4j:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+    persist-authorization: true
     urls:
       - name: auth-service
         url: /auth-service/v3/api-docs
