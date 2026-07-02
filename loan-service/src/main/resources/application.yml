@@ -1,5 +1,5 @@
 server:
-  port: 8083
+  port: ${SERVER_PORT:8083}
 
 spring:
   application:
@@ -52,26 +52,26 @@ resilience4j:
   circuitbreaker:
     configs:
       default:
-        sliding-window-size: 10
-        failure-rate-threshold: 50
-        wait-duration-in-open-state: 10s
-        permitted-number-of-calls-in-half-open-state: 3
+        sliding-window-size: ${CIRCUIT_BREAKER_SLIDING_WINDOW_SIZE:10}
+        failure-rate-threshold: ${CIRCUIT_BREAKER_FAILURE_RATE_THRESHOLD:50}
+        wait-duration-in-open-state: ${CIRCUIT_BREAKER_WAIT_DURATION_IN_OPEN_STATE:10s}
+        permitted-number-of-calls-in-half-open-state: ${CIRCUIT_BREAKER_PERMITTED_CALLS_IN_HALF_OPEN_STATE:3}
   timelimiter:
     configs:
       default:
-        timeout-duration: 3s
+        timeout-duration: ${CIRCUIT_BREAKER_TIMEOUT_DURATION:3s}
 
 app:
   sweep:
-    retry-delay-minutes: 15
-    max-attempts: 3
-    write-off-after-days: 90
-    confirmation-window-hours: 2
+    retry-delay-minutes: ${SWEEP_RETRY_DELAY_MINUTES:15}
+    max-attempts: ${SWEEP_MAX_ATTEMPTS:3}
+    write-off-after-days: ${SWEEP_WRITE_OFF_AFTER_DAYS:90}
+    confirmation-window-hours: ${SWEEP_CONFIRMATION_WINDOW_HOURS:2}
 
 management:
   tracing:
     sampling:
-      probability: 1.0
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
   zipkin:
     tracing:
       endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
