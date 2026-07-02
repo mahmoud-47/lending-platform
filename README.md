@@ -15,6 +15,7 @@ Spring Cloud.
 - [Trying It Out](#trying-it-out)
 - [API Documentation](#api-documentation)
 - [Observability](#observability)
+- [Connection & Thread Pools](#connection--thread-pools)
 - [Running Tests](#running-tests)
 - [Test Coverage](#test-coverage)
 - [Project Layout](#project-layout)
@@ -230,6 +231,27 @@ Each service exposes its own OpenAPI spec at `/v3/api-docs` and Swagger UI at
   a data source to build dashboards.
 - **Health**: `/actuator/health` on every service reports database, RabbitMQ (where relevant),
   and — for loan-service — the sweep-job confirmation status.
+
+## Connection & Thread Pools
+
+Every pool below runs on an explicit, named configuration rather than Spring Boot's implicit
+defaults, so sizing is visible and tunable via `.env` instead of hidden. All values are safe
+local defaults; see `.env.example` for the full list.
+
+| Pool | Services | Settings (env var → default) |
+|---|---|---|
+| HikariCP (JDBC) | auth, product, customer, loan, notification-service | `DB_POOL_MAX_SIZE` → 10, `DB_POOL_MIN_IDLE` → 5, `DB_POOL_CONNECTION_TIMEOUT` → 30000ms, `DB_POOL_IDLE_TIMEOUT` → 600000ms, `DB_POOL_MAX_LIFETIME` → 1800000ms |
+| Tomcat request threads | Same 5 servlet-based services | `SERVER_THREADS_MAX` → 200, `SERVER_THREADS_MIN_SPARE` → 10 |
+| RabbitMQ channel pool | customer, loan, notification-service | `RABBITMQ_CHANNEL_POOL_SIZE` → 25 |
+| RabbitMQ listener concurrency | customer-service, notification-service (the two consumers — loan-service only publishes) | `RABBITMQ_LISTENER_CONCURRENCY` → 3, `RABBITMQ_LISTENER_MAX_CONCURRENCY` → 10 |
+| Quartz scheduler thread pool | loan-service | `QUARTZ_THREAD_POOL_SIZE` → 5 |
+| Gateway outbound HTTP client pool | api-gateway | `GATEWAY_HTTP_CLIENT_MAX_CONNECTIONS` → 500, `GATEWAY_HTTP_CLIENT_MAX_IDLE_TIME` → 15s |
+
+Each JDBC-backed service gives its Hikari pool a distinct `pool-name` (e.g.
+`auth-service-pool`) so it's identifiable in logs and JMX/metrics rather than the default
+anonymous `HikariPool-1`. The gateway is reactive (Netty/WebFlux), so it has no traditional
+request-thread pool to size — its equivalent tuning knob is the connection pool used for
+outbound calls to downstream services.
 
 ## Running Tests
 
