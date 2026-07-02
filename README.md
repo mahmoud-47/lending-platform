@@ -6,6 +6,7 @@ Spring Cloud.
 
 ## Contents
 
+- [Technology Stack](#technology-stack)
 - [Architecture Overview](#architecture-overview)
 - [Prerequisites](#prerequisites)
 - [Running with Docker Compose](#running-with-docker-compose-recommended)
@@ -15,7 +16,37 @@ Spring Cloud.
 - [API Documentation](#api-documentation)
 - [Observability](#observability)
 - [Running Tests](#running-tests)
+- [Test Coverage](#test-coverage)
 - [Project Layout](#project-layout)
+
+## Technology Stack
+
+| Concern | Choice | Version |
+|---|---|---|
+| Runtime | Java | 21 |
+| Framework | Spring Boot | 3.3.4 |
+| Cloud | Spring Cloud | 2023.0.3 |
+| Service Discovery | Netflix Eureka | via Spring Cloud |
+| API Gateway | Spring Cloud Gateway | via Spring Cloud |
+| Inter-service REST | OpenFeign | via Spring Cloud |
+| Fault Tolerance | Resilience4j (circuit breaker) | via Spring Cloud |
+| Authentication | Spring Security + JWT (jjwt) | via Spring Boot |
+| Password Hashing | BCrypt (Spring Security) | via Spring Boot |
+| Async Messaging | RabbitMQ + spring-rabbit | 3.x |
+| Database | PostgreSQL | 16 |
+| ORM | Spring Data JPA + Hibernate | via Boot |
+| Schema Migration | Flyway | 10.x |
+| DTO Mapping | MapStruct | 1.6.2 |
+| Boilerplate | Lombok | 1.18.34 |
+| Scheduled Jobs | Quartz (JDBC store) | via Boot |
+| API Documentation | springdoc-openapi | 2.6.0 |
+| Metrics | Micrometer + Prometheus | via Boot |
+| Distributed Tracing | Micrometer Tracing (OTel) + Zipkin | via Boot |
+| Structured Logging | logstash-logback-encoder | 7.4 |
+| Unit Testing | JUnit 5 + Mockito | via Boot |
+| Coverage | JaCoCo | 0.8.12 |
+| Build | Maven (multi-module) | 3.9.x |
+| Containerisation | Docker + Docker Compose | — |
 
 ## Architecture Overview
 
@@ -206,10 +237,36 @@ Each service exposes its own OpenAPI spec at `/v3/api-docs` and Swagger UI at
 mvn test
 ```
 
-Runs the full unit test suite across all seven modules (90+ tests) — no Docker or database
-required, since the tests that touch business logic use plain mocks, and the pure calculation
-logic (fee formulas, installment scheduling, credit scoring, consolidated billing) is tested
-directly with no dependencies at all.
+Runs the full unit test suite across all seven modules (224 tests) — no Docker or database
+required, since every test is a plain unit test built on JUnit 5, Mockito, and AssertJ (no
+Spring context, no MockMvc, no Testcontainers anywhere in the suite). Business logic that talks
+to a repository, Feign client, or messaging component is tested with mocked collaborators; pure
+calculation logic (fee formulas, installment scheduling, credit scoring, consolidated billing,
+the loan state machine) is tested directly with no dependencies at all.
+
+## Test Coverage
+
+Coverage is measured with [JaCoCo](https://www.jacoco.org/jacoco/) (`jacoco-maven-plugin`,
+wired into the root `pom.xml`), instrumented automatically on every `mvn test` run. Each
+module gets its own report at `<module>/target/site/jacoco/index.html`.
+
+The ratio excludes categories with no testable logic — generated MapStruct mapper
+implementations, plain DTO records, `@Configuration` bean-wiring classes, and each service's
+`*Application` bootstrap class — so the number reflects actual business-logic coverage rather
+than being diluted by boilerplate. Everything else (controllers, exception handlers, security,
+Feign fallback factories, Quartz sweep jobs) counts against the ratio, including classes with
+awkward-to-test infrastructure dependencies.
+
+| Module | Line coverage |
+|---|---|
+| api-gateway | 100.0% |
+| notification-service | 100.0% |
+| auth-service | 95.8% |
+| customer-service | 94.5% |
+| loan-service | 92.9% |
+| product-service | 87.2% |
+| service-registry | n/a — its only class is the excluded `@EnableEurekaServer` bootstrap class; covered instead by a context-load smoke test |
+| **Combined** | **93.9%** (1212/1291 measurable lines) |
 
 ## Project Layout
 
