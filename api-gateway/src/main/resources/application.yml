@@ -6,6 +6,11 @@ spring:
     name: api-gateway
   cloud:
     gateway:
+      x-forwarded:
+        # The docs-aggregation routes rewrite /<service>/v3/api-docs -> /v3/api-docs, which
+        # would otherwise leak an X-Forwarded-Prefix that doesn't apply to the real (unprefixed)
+        # business routes and corrupts the "servers" URL each service's OpenAPI spec reports.
+        prefix-enabled: false
       globalcors:
         cors-configurations:
           '[/**]':
