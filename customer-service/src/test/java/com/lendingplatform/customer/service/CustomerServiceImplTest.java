@@ -143,6 +143,22 @@ class CustomerServiceImplTest {
     }
 
     @Test
+    void list_returnsPagedCustomers() {
+        Customer customer = new Customer(
+                "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
+                LocalDate.of(1990, 1, 1), "Dakar", BigDecimal.valueOf(5000));
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 20);
+        when(customerRepository.findAll(pageable))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of(customer)));
+        when(creditProfileRepository.findByCustomerId(customer.getId())).thenReturn(Optional.empty());
+        when(customerMapper.toResponse(customer, RiskBand.LOW)).thenReturn(sampleResponse(customer.getId(), BigDecimal.valueOf(5000)));
+
+        org.springframework.data.domain.Page<CustomerResponse> result = service.list(pageable);
+
+        assertThat(result.getContent()).hasSize(1);
+    }
+
+    @Test
     void getById_throwsWhenMissing() {
         UUID id = UUID.randomUUID();
         when(customerRepository.findById(id)).thenReturn(Optional.empty());

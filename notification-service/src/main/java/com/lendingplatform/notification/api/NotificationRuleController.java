@@ -4,8 +4,10 @@ import com.lendingplatform.notification.dto.NotificationRuleRequest;
 import com.lendingplatform.notification.dto.NotificationRuleResponse;
 import com.lendingplatform.notification.service.NotificationRuleService;
 import jakarta.validation.Valid;
-import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -32,8 +34,8 @@ public class NotificationRuleController {
     }
 
     @GetMapping
-    public ResponseEntity<List<NotificationRuleResponse>> list() {
-        return ResponseEntity.ok(notificationRuleService.list());
+    public ResponseEntity<Page<NotificationRuleResponse>> list(@PageableDefault(size = 20) Pageable pageable) {
+        return ResponseEntity.ok(notificationRuleService.list(pageable));
     }
 
     @DeleteMapping("/{id}")

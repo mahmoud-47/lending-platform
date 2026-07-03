@@ -23,6 +23,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationTemplateServiceImplTest {
@@ -70,20 +74,22 @@ class NotificationTemplateServiceImplTest {
                 NotificationEventType.PAYMENT_DUE, NotificationChannel.SMS, null, "Body");
         NotificationTemplateResponse response = new NotificationTemplateResponse(
                 template.getId(), NotificationEventType.PAYMENT_DUE, NotificationChannel.SMS, null, "Body", true);
+        Pageable pageable = PageRequest.of(0, 20);
 
-        when(notificationTemplateRepository.findAll()).thenReturn(List.of(template));
+        when(notificationTemplateRepository.findAll(pageable)).thenReturn(new PageImpl<>(List.of(template)));
         when(notificationMapper.toResponse(template)).thenReturn(response);
 
-        List<NotificationTemplateResponse> result = service.list();
+        Page<NotificationTemplateResponse> result = service.list(pageable);
 
-        assertThat(result).containsExactly(response);
+        assertThat(result.getContent()).containsExactly(response);
     }
 
     @Test
     void listReturnsEmptyWhenNoTemplates() {
-        when(notificationTemplateRepository.findAll()).thenReturn(List.of());
+        Pageable pageable = PageRequest.of(0, 20);
+        when(notificationTemplateRepository.findAll(pageable)).thenReturn(Page.empty());
 
-        assertThat(service.list()).isEmpty();
+        assertThat(service.list(pageable)).isEmpty();
     }
 
     @Test

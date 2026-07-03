@@ -16,9 +16,10 @@ import com.lendingplatform.customer.repository.CreditProfileRepository;
 import com.lendingplatform.customer.repository.CustomerRepository;
 import com.lendingplatform.customer.repository.IdempotencyKeyRepository;
 import java.math.BigDecimal;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -92,8 +93,8 @@ public class CustomerServiceImpl implements CustomerService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<CustomerResponse> list() {
-        return customerRepository.findAll().stream().map(this::toResponse).toList();
+    public Page<CustomerResponse> list(Pageable pageable) {
+        return customerRepository.findAll(pageable).map(this::toResponse);
     }
 
     @Override

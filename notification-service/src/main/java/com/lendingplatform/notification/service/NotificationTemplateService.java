@@ -2,14 +2,15 @@ package com.lendingplatform.notification.service;
 
 import com.lendingplatform.notification.dto.NotificationTemplateRequest;
 import com.lendingplatform.notification.dto.NotificationTemplateResponse;
-import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface NotificationTemplateService {
 
     NotificationTemplateResponse create(NotificationTemplateRequest request);
 
-    List<NotificationTemplateResponse> list();
+    Page<NotificationTemplateResponse> list(Pageable pageable);
 
     void deactivate(UUID id);
 }

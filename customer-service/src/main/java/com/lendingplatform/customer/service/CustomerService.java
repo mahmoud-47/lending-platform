@@ -5,8 +5,9 @@ import com.lendingplatform.customer.dto.CustomerRequest;
 import com.lendingplatform.customer.dto.CustomerResponse;
 import com.lendingplatform.customer.dto.UpdateLoanLimitRequest;
 import com.lendingplatform.customer.dto.UpdateStatusRequest;
-import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface CustomerService {
 
@@ -19,7 +20,7 @@ public interface CustomerService {
 
     CustomerResponse getById(UUID id);
 
-    List<CustomerResponse> list();
+    Page<CustomerResponse> list(Pageable pageable);
 
     CustomerResponse updateStatus(UUID id, UpdateStatusRequest request);
 

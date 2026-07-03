@@ -12,6 +12,8 @@ import com.lendingplatform.product.repository.LoanProductRepository;
 import com.lendingplatform.product.validation.ProductValidator;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -65,9 +67,11 @@ public class LoanProductServiceImpl implements LoanProductService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<LoanProductResponse> list(boolean activeOnly) {
-        List<LoanProduct> products = activeOnly ? loanProductRepository.findByActiveTrue() : loanProductRepository.findAll();
-        return products.stream().map(loanProductMapper::toResponse).toList();
+    public Page<LoanProductResponse> list(boolean activeOnly, Pageable pageable) {
+        Page<LoanProduct> products = activeOnly
+                ? loanProductRepository.findByActiveTrue(pageable)
+                : loanProductRepository.findAll(pageable);
+        return products.map(loanProductMapper::toResponse);
     }
 
     @Override

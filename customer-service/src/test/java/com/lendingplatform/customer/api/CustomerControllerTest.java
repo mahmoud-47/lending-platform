@@ -22,6 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -88,9 +92,10 @@ class CustomerControllerTest {
     @Test
     void list_returnsOkResponseWithCustomers() {
         UUID id = UUID.randomUUID();
-        when(customerService.list()).thenReturn(List.of(sampleResponse(id)));
+        Pageable pageable = PageRequest.of(0, 20);
+        when(customerService.list(pageable)).thenReturn(new PageImpl<>(List.of(sampleResponse(id))));
 
-        ResponseEntity<List<CustomerResponse>> response = controller.list();
+        ResponseEntity<Page<CustomerResponse>> response = controller.list(pageable);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).hasSize(1);

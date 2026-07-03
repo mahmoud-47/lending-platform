@@ -22,6 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -88,10 +92,11 @@ class LoanProductControllerTest {
 
     @Test
     void list_returnsOkWithBody() {
-        List<LoanProductResponse> expected = List.of(response(UUID.randomUUID()));
-        when(loanProductService.list(true)).thenReturn(expected);
+        Pageable pageable = PageRequest.of(0, 20);
+        Page<LoanProductResponse> expected = new PageImpl<>(List.of(response(UUID.randomUUID())));
+        when(loanProductService.list(true, pageable)).thenReturn(expected);
 
-        ResponseEntity<List<LoanProductResponse>> result = controller.list(true);
+        ResponseEntity<Page<LoanProductResponse>> result = controller.list(true, pageable);
 
         assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(result.getBody()).isEqualTo(expected);

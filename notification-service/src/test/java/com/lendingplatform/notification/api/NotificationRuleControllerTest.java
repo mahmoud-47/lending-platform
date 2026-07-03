@@ -16,6 +16,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -51,9 +55,10 @@ class NotificationRuleControllerTest {
     void listReturns200WithBody() {
         NotificationRuleResponse response = new NotificationRuleResponse(
                 UUID.randomUUID(), NotificationEventType.LOAN_OVERDUE, NotificationChannel.SMS, true, 0, 3, null);
-        when(notificationRuleService.list()).thenReturn(List.of(response));
+        Pageable pageable = PageRequest.of(0, 20);
+        when(notificationRuleService.list(pageable)).thenReturn(new PageImpl<>(List.of(response)));
 
-        ResponseEntity<List<NotificationRuleResponse>> result = controller.list();
+        ResponseEntity<Page<NotificationRuleResponse>> result = controller.list(pageable);
 
         assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(result.getBody()).containsExactly(response);

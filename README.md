@@ -123,6 +123,11 @@ Each service exposes its own OpenAPI spec at `/v3/api-docs` and Swagger UI at
 Click **Authorize** and paste a JWT (obtained from `/auth/login`, see below) to have it applied
 automatically to every subsequent "Try it out" call.
 
+**Pagination**: the four list endpoints with no natural filter — `GET /api/v1/products`,
+`GET /api/v1/customers`, `GET /api/v1/notification-rules`, `GET /api/v1/notification-templates`
+— return a Spring `Page<T>` (`content`, `totalElements`, `totalPages`, etc.) rather than a raw
+array, using standard `page`/`size`/`sort` query parameters (default page size 20).
+
 ### Trying It Out
 
 All requests below go through the gateway on port 8080.

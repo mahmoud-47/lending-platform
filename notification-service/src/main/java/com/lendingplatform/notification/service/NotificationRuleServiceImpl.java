@@ -6,8 +6,9 @@ import com.lendingplatform.notification.dto.NotificationRuleResponse;
 import com.lendingplatform.notification.exception.ResourceNotFoundException;
 import com.lendingplatform.notification.mapper.NotificationMapper;
 import com.lendingplatform.notification.repository.NotificationRuleRepository;
-import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,8 +32,8 @@ public class NotificationRuleServiceImpl implements NotificationRuleService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<NotificationRuleResponse> list() {
-        return notificationRuleRepository.findAll().stream().map(notificationMapper::toResponse).toList();
+    public Page<NotificationRuleResponse> list(Pageable pageable) {
+        return notificationRuleRepository.findAll(pageable).map(notificationMapper::toResponse);
     }
 
     @Override

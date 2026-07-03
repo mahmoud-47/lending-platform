@@ -30,6 +30,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 @ExtendWith(MockitoExtension.class)
 class LoanProductServiceImplTest {
@@ -98,6 +102,37 @@ class LoanProductServiceImplTest {
                 List.of(new ProductFeeRequest(FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null)));
 
         assertThatThrownBy(() -> service.create(invalid)).isInstanceOf(BusinessRuleException.class);
+    }
+
+    @Test
+    void list_returnsPagedActiveProductsWhenActiveOnlyTrue() {
+        Pageable pageable = PageRequest.of(0, 20);
+        LoanProduct product = new LoanProduct(
+                "QuickLoan30D", "desc", BigDecimal.valueOf(500), BigDecimal.valueOf(5000), TenureType.DAYS,
+                TenureStructure.FIXED, 30, null, null, RepaymentStructure.LUMP_SUM, null, BillingCycleType.INDIVIDUAL);
+        Page<LoanProduct> page = new PageImpl<>(List.of(product));
+        when(loanProductRepository.findByActiveTrue(pageable)).thenReturn(page);
+        when(loanProductMapper.toResponse(product)).thenReturn(new LoanProductResponse(
+                UUID.randomUUID(), "QuickLoan30D", "desc", BigDecimal.valueOf(500), BigDecimal.valueOf(5000),
+                TenureType.DAYS, TenureStructure.FIXED, 30, null, null, RepaymentStructure.LUMP_SUM, null,
+                BillingCycleType.INDIVIDUAL, true, List.of(), null, null));
+
+        Page<LoanProductResponse> result = service.list(true, pageable);
+
+        assertThat(result.getContent()).hasSize(1);
+        verify(loanProductRepository).findByActiveTrue(pageable);
+        verify(loanProductRepository, org.mockito.Mockito.never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    void list_returnsAllProductsWhenActiveOnlyFalse() {
+        Pageable pageable = PageRequest.of(0, 20);
+        when(loanProductRepository.findAll(pageable)).thenReturn(Page.empty());
+
+        service.list(false, pageable);
+
+        verify(loanProductRepository).findAll(pageable);
+        verify(loanProductRepository, org.mockito.Mockito.never()).findByActiveTrue(any());
     }
 
     @Test

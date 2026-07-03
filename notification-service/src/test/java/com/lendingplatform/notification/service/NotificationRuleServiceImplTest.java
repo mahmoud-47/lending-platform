@@ -23,6 +23,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationRuleServiceImplTest {
@@ -67,20 +71,22 @@ class NotificationRuleServiceImplTest {
         NotificationRule rule = new NotificationRule(NotificationEventType.LOAN_OVERDUE, NotificationChannel.SMS, null);
         NotificationRuleResponse response = new NotificationRuleResponse(
                 rule.getId(), NotificationEventType.LOAN_OVERDUE, NotificationChannel.SMS, true, 0, 3, null);
+        Pageable pageable = PageRequest.of(0, 20);
 
-        when(notificationRuleRepository.findAll()).thenReturn(List.of(rule));
+        when(notificationRuleRepository.findAll(pageable)).thenReturn(new PageImpl<>(List.of(rule)));
         when(notificationMapper.toResponse(rule)).thenReturn(response);
 
-        List<NotificationRuleResponse> result = service.list();
+        Page<NotificationRuleResponse> result = service.list(pageable);
 
-        assertThat(result).containsExactly(response);
+        assertThat(result.getContent()).containsExactly(response);
     }
 
     @Test
     void listReturnsEmptyWhenNoRules() {
-        when(notificationRuleRepository.findAll()).thenReturn(List.of());
+        Pageable pageable = PageRequest.of(0, 20);
+        when(notificationRuleRepository.findAll(pageable)).thenReturn(Page.empty());
 
-        assertThat(service.list()).isEmpty();
+        assertThat(service.list(pageable)).isEmpty();
     }
 
     @Test

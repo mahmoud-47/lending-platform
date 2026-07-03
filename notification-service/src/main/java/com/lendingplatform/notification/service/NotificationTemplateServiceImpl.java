@@ -7,6 +7,8 @@ import com.lendingplatform.notification.exception.ResourceNotFoundException;
 import com.lendingplatform.notification.mapper.NotificationMapper;
 import com.lendingplatform.notification.repository.NotificationTemplateRepository;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,8 +34,8 @@ public class NotificationTemplateServiceImpl implements NotificationTemplateServ
 
     @Override
     @Transactional(readOnly = true)
-    public java.util.List<NotificationTemplateResponse> list() {
-        return notificationTemplateRepository.findAll().stream().map(notificationMapper::toResponse).toList();
+    public Page<NotificationTemplateResponse> list(Pageable pageable) {
+        return notificationTemplateRepository.findAll(pageable).map(notificationMapper::toResponse);
     }
 
     @Override

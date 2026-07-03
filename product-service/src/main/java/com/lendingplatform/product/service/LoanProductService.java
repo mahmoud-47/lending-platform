@@ -2,8 +2,9 @@ package com.lendingplatform.product.service;
 
 import com.lendingplatform.product.dto.LoanProductRequest;
 import com.lendingplatform.product.dto.LoanProductResponse;
-import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface LoanProductService {
 
@@ -11,7 +12,7 @@ public interface LoanProductService {
 
     LoanProductResponse getById(UUID id);
 
-    List<LoanProductResponse> list(boolean activeOnly);
+    Page<LoanProductResponse> list(boolean activeOnly, Pageable pageable);
 
     LoanProductResponse update(UUID id, LoanProductRequest request);
 
