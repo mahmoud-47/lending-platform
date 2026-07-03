@@ -4,6 +4,8 @@ A microservices-based Java lending platform: loan product configuration, disburs
 repayment, credit scoring, and event-driven notifications, built with Spring Boot 3.3 and
 Spring Cloud.
 
+![Architecture diagram](archi.png)
+
 ## Contents
 
 - [Setup Instructions](#setup-instructions)
@@ -18,7 +20,6 @@ Spring Cloud.
 - [Architectural Overview](#architectural-overview)
   - [Technology Stack](#technology-stack)
   - [Services and Communication](#services-and-communication)
-  - [System Diagram](#system-diagram)
   - [Observability](#observability)
   - [Connection and Thread Pools](#connection-and-thread-pools)
   - [Known Limitations](#known-limitations)
@@ -314,10 +315,6 @@ behind each):
 - **JWT** is HS256, validated once at the gateway (never re-validated downstream); downstream
   services trust `X-User-Id` / `X-User-Role` / `X-Customer-Id` headers because they're
   unreachable except through the gateway.
-
-### System Diagram
-
-![Architecture diagram](archi.png)
 
 ### Observability
 
