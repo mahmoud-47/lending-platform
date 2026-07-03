@@ -37,6 +37,21 @@ public class FeeCalculationService {
     }
 
     /**
+     * Overload that additionally honors fee.accrualGracePeriodDays() - mirrors how
+     * calculateLateFee() already handles daysAfterDue: returns ZERO if the grace period (measured
+     * from the loan's due date, via daysOverdue) has not yet elapsed. A null/zero grace period
+     * behaves exactly like the grace-period-free overload above.
+     */
+    public BigDecimal calculateDailyFee(
+            ProductFeeResponse fee, BigDecimal principal, LocalDate fromDate, LocalDate toDate, long daysOverdue) {
+        Integer gracePeriodDays = fee.accrualGracePeriodDays();
+        if (gracePeriodDays != null && daysOverdue <= gracePeriodDays) {
+            return BigDecimal.ZERO;
+        }
+        return calculateDailyFee(fee, principal, fromDate, toDate);
+    }
+
+    /**
      * Returns ZERO if the grace period (fee.daysAfterDue()) has not yet elapsed.
      */
     public BigDecimal calculateLateFee(ProductFeeResponse fee, BigDecimal outstandingBalance, LocalDate dueDate, LocalDate assessmentDate) {

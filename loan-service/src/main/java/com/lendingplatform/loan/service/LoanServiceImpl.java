@@ -32,8 +32,10 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class LoanServiceImpl implements LoanService {
@@ -50,6 +52,7 @@ public class LoanServiceImpl implements LoanService {
     private final LoanRefGenerator loanRefGenerator;
     private final LoanEventPublisher loanEventPublisher;
     private final LoanMapper loanMapper;
+    private final TransactionTemplate transactionTemplate;
 
     public LoanServiceImpl(
             LoanRepository loanRepository,
@@ -63,7 +66,8 @@ public class LoanServiceImpl implements LoanService {
             LoanStateMachine loanStateMachine,
             LoanRefGenerator loanRefGenerator,
             LoanEventPublisher loanEventPublisher,
-            LoanMapper loanMapper) {
+            LoanMapper loanMapper,
+            TransactionTemplate transactionTemplate) {
         this.loanRepository = loanRepository;
         this.repaymentRepository = repaymentRepository;
         this.loanFeeRecordRepository = loanFeeRecordRepository;
@@ -76,6 +80,7 @@ public class LoanServiceImpl implements LoanService {
         this.loanRefGenerator = loanRefGenerator;
         this.loanEventPublisher = loanEventPublisher;
         this.loanMapper = loanMapper;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @Override
@@ -110,9 +115,15 @@ public class LoanServiceImpl implements LoanService {
         TenureType tenureType = product.tenureType();
 
         Optional<ProductFeeResponse> serviceFeeConfig = findFee(product, FeeType.SERVICE_FEE);
-        BigDecimal serviceFee = serviceFeeConfig
-                .map(fee -> feeCalculationService.calculateServiceFee(fee, request.principalAmount()))
-                .orElse(BigDecimal.ZERO);
+        boolean chargeServiceFeeAtDisbursement = serviceFeeConfig
+                .map(fee -> fee.serviceFeeTiming() == null || fee.serviceFeeTiming() == com.lendingplatform.loan.domain.ServiceFeeTiming.AT_DISBURSEMENT)
+                .orElse(true);
+        // When serviceFeeTiming is POST_DISBURSEMENT, the fee is deliberately left at ZERO here -
+        // it is charged later by PostDisbursementFeeSweepJob once daysAfterDisbursement elapses,
+        // rather than baked into the loan/installments at disbursement time.
+        BigDecimal serviceFee = chargeServiceFeeAtDisbursement
+                ? serviceFeeConfig.map(fee -> feeCalculationService.calculateServiceFee(fee, request.principalAmount())).orElse(BigDecimal.ZERO)
+                : BigDecimal.ZERO;
 
         LocalDate naturalMaturityDate = loanScheduleService.computeMaturityDate(today, tenureType, tenureValue);
 
@@ -172,13 +183,42 @@ public class LoanServiceImpl implements LoanService {
         return loanRepository.findByCustomerId(customerId).stream().map(loanMapper::toResponse).toList();
     }
 
+    /**
+     * The actual mutation (load loan, apply repayment, insert the Repayment row) runs inside an
+     * explicit transactionTemplate.execute(...) call, rather than relying solely on the
+     * existsByReference pre-check below, so a losing concurrent request racing on the same
+     * repayment reference - both passing the pre-check before either commits - hits the
+     * repayments.reference UNIQUE constraint and is caught here as a DataIntegrityViolationException
+     * instead of leaking as a raw 500. Self-invoking a declaratively-@Transactional method on this
+     * would not achieve the same thing (Spring's proxy-based AOP ignores such self-calls); an
+     * explicit transaction boundary is what makes catching the failure here possible. This mirrors
+     * the identical fix in customer-service's CustomerServiceImpl.create.
+     */
     @Override
-    @Transactional
     public LoanResponse recordRepayment(UUID loanId, RepaymentRequest request) {
         if (repaymentRepository.existsByReference(request.reference())) {
             throw new BusinessRuleException("a repayment with reference '" + request.reference() + "' was already recorded");
         }
 
+        LoanResponse response;
+        try {
+            // Mapped to a response DTO while still inside the transaction, rather than returning
+            // the Loan entity for the caller to map afterwards: Loan.installments is a lazy
+            // collection, and by the time transactionTemplate.execute() returns, its session has
+            // already been closed - mapping outside would throw LazyInitializationException.
+            response = transactionTemplate.execute(status -> loanMapper.toResponse(applyRepaymentAndPersist(loanId, request)));
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessRuleException("a repayment with reference '" + request.reference() + "' was already recorded");
+        }
+
+        CustomerResponse customer = customerServiceClient.getCustomer(response.customerId());
+        ProductResponse product = productServiceClient.getProduct(response.productId());
+        loanEventPublisher.publish(toEvent(response, LoanEventType.REPAYMENT_RECEIVED, customer, product, request.amount()));
+
+        return response;
+    }
+
+    private Loan applyRepaymentAndPersist(UUID loanId, RepaymentRequest request) {
         Loan loan = findOrThrow(loanId);
         if (loan.getStatus() != LoanStatus.OPEN && loan.getStatus() != LoanStatus.OVERDUE) {
             throw new BusinessRuleException("cannot record a repayment against a loan in status " + loan.getStatus());
@@ -196,11 +236,7 @@ public class LoanServiceImpl implements LoanService {
             loanStateMachine.transition(loan, LoanStatus.CLOSED);
         }
 
-        CustomerResponse customer = customerServiceClient.getCustomer(loan.getCustomerId());
-        ProductResponse product = productServiceClient.getProduct(loan.getProductId());
-        loanEventPublisher.publish(toEvent(loan, LoanEventType.REPAYMENT_RECEIVED, customer, product, request.amount()));
-
-        return loanMapper.toResponse(loan);
+        return loan;
     }
 
     @Override
@@ -288,6 +324,30 @@ public class LoanServiceImpl implements LoanService {
                 loan.getOutstandingBalance(),
                 repaymentAmount,
                 loan.getDueDate(),
+                Instant.now(),
+                customer.riskBand());
+    }
+
+    /**
+     * Overload used by recordRepayment(), which - unlike disburse() - no longer has a live Loan
+     * entity/session by the time it publishes its event (see recordRepayment's comment).
+     */
+    private LoanEventMessage toEvent(
+            LoanResponse loan, LoanEventType eventType, CustomerResponse customer, ProductResponse product, BigDecimal repaymentAmount) {
+        return new LoanEventMessage(
+                eventType,
+                loan.id(),
+                loan.loanRef(),
+                loan.customerId(),
+                customer.fullName(),
+                customer.email(),
+                customer.phone(),
+                loan.productId(),
+                product.name(),
+                loan.principalAmount(),
+                loan.outstandingBalance(),
+                repaymentAmount,
+                loan.dueDate(),
                 Instant.now(),
                 customer.riskBand());
     }

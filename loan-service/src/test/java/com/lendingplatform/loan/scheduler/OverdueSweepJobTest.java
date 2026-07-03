@@ -181,7 +181,7 @@ class OverdueSweepJobTest {
         Loan loan = openLoan(today.minusDays(5));
         new LoanStateMachine().transition(loan, LoanStatus.OVERDUE);
         BigDecimal initialBalance = loan.getOutstandingBalance();
-        ProductFeeResponse dailyFee = new ProductFeeResponse(UUID.randomUUID(), FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.valueOf(5), null, null);
+        ProductFeeResponse dailyFee = new ProductFeeResponse(UUID.randomUUID(), FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.valueOf(5), null, null, null, null, null, null);
         when(loanRepository.findByStatusAndDueDateBefore(LoanStatus.OPEN, today)).thenReturn(List.of());
         when(loanRepository.findByStatus(LoanStatus.OVERDUE)).thenReturn(List.of(loan));
         when(loanRepository.findById(loan.getId())).thenReturn(Optional.of(loan));
@@ -199,7 +199,7 @@ class OverdueSweepJobTest {
         LocalDate today = LocalDate.now();
         Loan loan = openLoan(today.minusDays(5));
         new LoanStateMachine().transition(loan, LoanStatus.OVERDUE);
-        ProductFeeResponse dailyFee = new ProductFeeResponse(UUID.randomUUID(), FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.valueOf(5), null, null);
+        ProductFeeResponse dailyFee = new ProductFeeResponse(UUID.randomUUID(), FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.valueOf(5), null, null, null, null, null, null);
         when(loanRepository.findByStatusAndDueDateBefore(LoanStatus.OPEN, today)).thenReturn(List.of());
         when(loanRepository.findByStatus(LoanStatus.OVERDUE)).thenReturn(List.of(loan));
         when(loanRepository.findById(loan.getId())).thenReturn(Optional.of(loan));
@@ -212,12 +212,56 @@ class OverdueSweepJobTest {
     }
 
     @Test
+    void doExecute_doesNotChargeDailyFeeOnceMaxAccrualAmountReached() {
+        LocalDate today = LocalDate.now();
+        Loan loan = openLoan(today.minusDays(5));
+        new LoanStateMachine().transition(loan, LoanStatus.OVERDUE);
+        BigDecimal initialBalance = loan.getOutstandingBalance();
+        ProductFeeResponse dailyFee = new ProductFeeResponse(
+                UUID.randomUUID(), FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.valueOf(5), null, null,
+                null, null, null, BigDecimal.valueOf(50));
+        when(loanRepository.findByStatusAndDueDateBefore(LoanStatus.OPEN, today)).thenReturn(List.of());
+        when(loanRepository.findByStatus(LoanStatus.OVERDUE)).thenReturn(List.of(loan));
+        when(loanRepository.findById(loan.getId())).thenReturn(Optional.of(loan));
+        when(productServiceClient.getProduct(loan.getProductId())).thenReturn(productWithFees(List.of(dailyFee)));
+        when(loanFeeRecordRepository.existsByLoanIdAndFeeTypeAndChargedFor(loan.getId(), FeeType.DAILY_FEE, today)).thenReturn(false);
+        when(loanFeeRecordRepository.sumAmountByLoanIdAndFeeType(loan.getId(), FeeType.DAILY_FEE)).thenReturn(BigDecimal.valueOf(50));
+
+        job.doExecute();
+
+        assertThat(loan.getOutstandingBalance()).isEqualByComparingTo(initialBalance);
+        verify(loanFeeRecordRepository, never()).save(any());
+    }
+
+    @Test
+    void doExecute_chargesDailyFeeWhenBelowMaxAccrualAmount() {
+        LocalDate today = LocalDate.now();
+        Loan loan = openLoan(today.minusDays(5));
+        new LoanStateMachine().transition(loan, LoanStatus.OVERDUE);
+        BigDecimal initialBalance = loan.getOutstandingBalance();
+        ProductFeeResponse dailyFee = new ProductFeeResponse(
+                UUID.randomUUID(), FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.valueOf(5), null, null,
+                null, null, null, BigDecimal.valueOf(50));
+        when(loanRepository.findByStatusAndDueDateBefore(LoanStatus.OPEN, today)).thenReturn(List.of());
+        when(loanRepository.findByStatus(LoanStatus.OVERDUE)).thenReturn(List.of(loan));
+        when(loanRepository.findById(loan.getId())).thenReturn(Optional.of(loan));
+        when(productServiceClient.getProduct(loan.getProductId())).thenReturn(productWithFees(List.of(dailyFee)));
+        when(loanFeeRecordRepository.existsByLoanIdAndFeeTypeAndChargedFor(loan.getId(), FeeType.DAILY_FEE, today)).thenReturn(false);
+        when(loanFeeRecordRepository.sumAmountByLoanIdAndFeeType(loan.getId(), FeeType.DAILY_FEE)).thenReturn(BigDecimal.valueOf(20));
+
+        job.doExecute();
+
+        assertThat(loan.getOutstandingBalance()).isEqualByComparingTo(initialBalance.add(BigDecimal.valueOf(5)));
+        verify(loanFeeRecordRepository).save(any(LoanFeeRecord.class));
+    }
+
+    @Test
     void doExecute_chargesLateFeeWhenGracePeriodElapsed() {
         LocalDate today = LocalDate.now();
         Loan loan = openLoan(today.minusDays(10));
         new LoanStateMachine().transition(loan, LoanStatus.OVERDUE);
         BigDecimal initialBalance = loan.getOutstandingBalance();
-        ProductFeeResponse lateFee = new ProductFeeResponse(UUID.randomUUID(), FeeType.LATE_FEE, ChargeMode.FLAT, BigDecimal.valueOf(20), null, 0);
+        ProductFeeResponse lateFee = new ProductFeeResponse(UUID.randomUUID(), FeeType.LATE_FEE, ChargeMode.FLAT, BigDecimal.valueOf(20), null, 0, null, null, null, null);
         when(loanRepository.findByStatusAndDueDateBefore(LoanStatus.OPEN, today)).thenReturn(List.of());
         when(loanRepository.findByStatus(LoanStatus.OVERDUE)).thenReturn(List.of(loan));
         when(loanRepository.findById(loan.getId())).thenReturn(Optional.of(loan));
@@ -235,7 +279,7 @@ class OverdueSweepJobTest {
         LocalDate today = LocalDate.now();
         Loan loan = openLoan(today.minusDays(10));
         new LoanStateMachine().transition(loan, LoanStatus.OVERDUE);
-        ProductFeeResponse lateFee = new ProductFeeResponse(UUID.randomUUID(), FeeType.LATE_FEE, ChargeMode.FLAT, BigDecimal.valueOf(20), null, 0);
+        ProductFeeResponse lateFee = new ProductFeeResponse(UUID.randomUUID(), FeeType.LATE_FEE, ChargeMode.FLAT, BigDecimal.valueOf(20), null, 0, null, null, null, null);
         when(loanRepository.findByStatusAndDueDateBefore(LoanStatus.OPEN, today)).thenReturn(List.of());
         when(loanRepository.findByStatus(LoanStatus.OVERDUE)).thenReturn(List.of(loan));
         when(loanRepository.findById(loan.getId())).thenReturn(Optional.of(loan));

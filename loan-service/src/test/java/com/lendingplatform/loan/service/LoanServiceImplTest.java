@@ -39,6 +39,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @ExtendWith(MockitoExtension.class)
 class LoanServiceImplTest {
@@ -61,6 +64,9 @@ class LoanServiceImplTest {
     @Mock
     private LoanEventPublisher loanEventPublisher;
 
+    @Mock
+    private TransactionTemplate transactionTemplate;
+
     private LoanServiceImpl service;
 
     @BeforeEach
@@ -79,8 +85,13 @@ class LoanServiceImplTest {
                 new LoanStateMachine(),
                 refGenerator,
                 loanEventPublisher,
-                mapper);
+                mapper,
+                transactionTemplate);
         org.mockito.Mockito.lenient().when(loanRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        org.mockito.Mockito.lenient().when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
+            TransactionCallback<Object> callback = invocation.getArgument(0);
+            return callback.doInTransaction(null);
+        });
     }
 
     private ProductResponse fixedLumpSumProduct(UUID productId) {
@@ -88,7 +99,7 @@ class LoanServiceImplTest {
                 productId, "QuickLoan30D", BigDecimal.valueOf(500), BigDecimal.valueOf(5000),
                 TenureType.DAYS, TenureStructure.FIXED, 30, null, null,
                 RepaymentStructure.LUMP_SUM, null, BillingCycleType.INDIVIDUAL, true,
-                List.of(new ProductFeeResponse(UUID.randomUUID(), FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null)));
+                List.of(new ProductFeeResponse(UUID.randomUUID(), FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null, null, null, null, null)));
     }
 
     private CustomerResponse activeCustomer(UUID customerId, BigDecimal loanLimit) {
@@ -223,6 +234,19 @@ class LoanServiceImplTest {
         assertThatThrownBy(() -> service.recordRepayment(
                 loanId, new RepaymentRequest(BigDecimal.valueOf(100), "REF-1", RepaymentChannel.CASH)))
                 .isInstanceOf(BusinessRuleException.class);
+    }
+
+    @Test
+    void recordRepayment_concurrentDuplicateReference_throwsBusinessRuleExceptionNotRawError() {
+        when(repaymentRepository.existsByReference("REF-1")).thenReturn(false);
+        UUID loanId = UUID.randomUUID();
+        org.mockito.Mockito.doThrow(new DataIntegrityViolationException("duplicate key value violates unique constraint"))
+                .when(transactionTemplate).execute(any());
+
+        assertThatThrownBy(() -> service.recordRepayment(
+                loanId, new RepaymentRequest(BigDecimal.valueOf(100), "REF-1", RepaymentChannel.CASH)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("REF-1");
     }
 
     @Test

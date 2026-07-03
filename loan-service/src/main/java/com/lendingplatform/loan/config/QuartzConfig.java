@@ -2,6 +2,7 @@ package com.lendingplatform.loan.config;
 
 import com.lendingplatform.loan.scheduler.DueDateReminderJob;
 import com.lendingplatform.loan.scheduler.OverdueSweepJob;
+import com.lendingplatform.loan.scheduler.PostDisbursementFeeSweepJob;
 import com.lendingplatform.loan.scheduler.SweepHealthCheckJob;
 import com.lendingplatform.loan.scheduler.WriteOffSweepJob;
 import org.quartz.JobDetail;
@@ -53,6 +54,16 @@ public class QuartzConfig {
     @Bean
     public Trigger dueDateReminderTrigger(JobDetail dueDateReminderJobDetail) throws Exception {
         return cronTrigger(dueDateReminderJobDetail, "0 0 8 * * ?", "dueDateReminderTrigger");
+    }
+
+    @Bean
+    public JobDetailFactoryBean postDisbursementFeeSweepJobDetail() {
+        return jobDetail(PostDisbursementFeeSweepJob.class, "postDisbursementFeeSweepJob");
+    }
+
+    @Bean
+    public Trigger postDisbursementFeeSweepTrigger(JobDetail postDisbursementFeeSweepJobDetail) throws Exception {
+        return cronTrigger(postDisbursementFeeSweepJobDetail, "0 0 3 * * ?", "postDisbursementFeeSweepTrigger");
     }
 
     @Bean

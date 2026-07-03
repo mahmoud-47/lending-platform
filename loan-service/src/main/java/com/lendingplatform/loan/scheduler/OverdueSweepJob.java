@@ -110,7 +110,15 @@ public class OverdueSweepJob extends AbstractSweepJob {
             if (loanFeeRecordRepository.existsByLoanIdAndFeeTypeAndChargedFor(loan.getId(), FeeType.DAILY_FEE, today)) {
                 return;
             }
-            BigDecimal amount = feeCalculationService.calculateDailyFee(fee, loan.getPrincipalAmount(), today.minusDays(1), today);
+            if (fee.maxAccrualAmount() != null) {
+                BigDecimal alreadyCharged = loanFeeRecordRepository.sumAmountByLoanIdAndFeeType(loan.getId(), FeeType.DAILY_FEE);
+                if (alreadyCharged.compareTo(fee.maxAccrualAmount()) >= 0) {
+                    return;
+                }
+            }
+            long daysOverdue = java.time.temporal.ChronoUnit.DAYS.between(loan.getDueDate(), today);
+            BigDecimal amount = feeCalculationService.calculateDailyFee(
+                    fee, loan.getPrincipalAmount(), today.minusDays(1), today, daysOverdue);
             if (amount.compareTo(BigDecimal.ZERO) > 0) {
                 loan.chargeFee(amount);
                 loanFeeRecordRepository.save(
