@@ -12,6 +12,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -62,6 +63,35 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody().status()).isEqualTo(409);
         assertThat(response.getBody().error()).isEqualTo("Conflict");
         assertThat(response.getBody().message()).isEqualTo("Duplicate email");
+    }
+
+    @Test
+    void handleForbidden_returnsForbiddenResponse() {
+        when(request.getRequestURI()).thenReturn("/api/v1/customers/123/status");
+        ForbiddenException ex = new ForbiddenException("this operation requires the ADMIN role");
+
+        ResponseEntity<ErrorResponse> response = handler.handleForbidden(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().status()).isEqualTo(403);
+        assertThat(response.getBody().error()).isEqualTo("Forbidden");
+        assertThat(response.getBody().message()).isEqualTo("this operation requires the ADMIN role");
+    }
+
+    @Test
+    void handleOptimisticLock_returnsConflictResponse() {
+        when(request.getRequestURI()).thenReturn("/api/v1/customers/123/loan-limit");
+        ObjectOptimisticLockingFailureException ex =
+                new ObjectOptimisticLockingFailureException("Customer", "123");
+
+        ResponseEntity<ErrorResponse> response = handler.handleOptimisticLock(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().status()).isEqualTo(409);
+        assertThat(response.getBody().error()).isEqualTo("Conflict");
+        assertThat(response.getBody().message()).isEqualTo("this customer was modified concurrently, please retry");
     }
 
     @Test

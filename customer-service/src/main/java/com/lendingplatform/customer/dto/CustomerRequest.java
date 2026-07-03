@@ -1,5 +1,6 @@
 package com.lendingplatform.customer.dto;
 
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -16,5 +17,5 @@ public record CustomerRequest(
         @NotBlank String nationalId,
         @NotNull @Past LocalDate dateOfBirth,
         @NotBlank String address,
-        @PositiveOrZero BigDecimal loanLimit) {
+        @PositiveOrZero @DecimalMax(value = "100000000", message = "must not exceed 100,000,000") BigDecimal loanLimit) {
 }

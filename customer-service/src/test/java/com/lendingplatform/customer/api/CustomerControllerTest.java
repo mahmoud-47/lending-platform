@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -76,6 +77,7 @@ class CustomerControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "http://localhost/api/v1/customers/" + id))
                 .andExpect(jsonPath("$.id").value(id.toString()))
                 .andExpect(jsonPath("$.email").value("amara@example.com"));
 
@@ -92,9 +94,26 @@ class CustomerControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "http://localhost/api/v1/customers/" + id))
                 .andExpect(jsonPath("$.id").value(id.toString()));
 
         verify(customerService).create(eq(request), isNull());
+    }
+
+    @Test
+    void create_absurdLoanLimit_returnsBadRequestAndNeverCallsService() throws Exception {
+        String invalidJson = objectMapper.writeValueAsString(new CustomerRequest(
+                "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
+                LocalDate.of(1990, 1, 1), "Dakar", BigDecimal.valueOf(999999999999L)));
+
+        mockMvc.perform(post("/api/v1/customers")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"));
+
+        verify(customerService, never()).create(any(), any());
     }
 
     @Test
@@ -175,6 +194,7 @@ class CustomerControllerTest {
         when(customerService.updateStatus(eq(id), eq(request))).thenReturn(sampleResponse(id));
 
         mockMvc.perform(patch("/api/v1/customers/{id}/status", id)
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -186,6 +206,7 @@ class CustomerControllerTest {
         UUID id = UUID.randomUUID();
 
         mockMvc.perform(patch("/api/v1/customers/{id}/status", id)
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
@@ -203,6 +224,7 @@ class CustomerControllerTest {
                 .thenThrow(new BusinessRuleException("cannot blacklist a customer with active loans"));
 
         mockMvc.perform(patch("/api/v1/customers/{id}/status", id)
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isConflict())
@@ -213,12 +235,28 @@ class CustomerControllerTest {
     }
 
     @Test
+    void updateStatus_withCustomerRole_returnsForbidden() throws Exception {
+        UUID id = UUID.randomUUID();
+        UpdateStatusRequest request = new UpdateStatusRequest(CustomerStatus.SUSPENDED);
+
+        mockMvc.perform(patch("/api/v1/customers/{id}/status", id)
+                        .header("X-User-Role", "CUSTOMER")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        verify(customerService, never()).updateStatus(any(), any());
+    }
+
+    @Test
     void updateLoanLimit_returnsOkResponse() throws Exception {
         UUID id = UUID.randomUUID();
         UpdateLoanLimitRequest request = new UpdateLoanLimitRequest(BigDecimal.valueOf(20000));
         when(customerService.updateLoanLimit(eq(id), eq(request))).thenReturn(sampleResponse(id));
 
         mockMvc.perform(patch("/api/v1/customers/{id}/loan-limit", id)
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -231,11 +269,57 @@ class CustomerControllerTest {
         String invalidJson = objectMapper.writeValueAsString(new UpdateLoanLimitRequest(BigDecimal.valueOf(-1)));
 
         mockMvc.perform(patch("/api/v1/customers/{id}/loan-limit", id)
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(invalidJson))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.error").value("Bad Request"));
+
+        verify(customerService, never()).updateLoanLimit(any(), any());
+    }
+
+    @Test
+    void updateLoanLimit_absurdLoanLimit_returnsBadRequestAndNeverCallsService() throws Exception {
+        UUID id = UUID.randomUUID();
+        String invalidJson = objectMapper.writeValueAsString(
+                new UpdateLoanLimitRequest(BigDecimal.valueOf(999999999999L)));
+
+        mockMvc.perform(patch("/api/v1/customers/{id}/loan-limit", id)
+                        .header("X-User-Role", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"));
+
+        verify(customerService, never()).updateLoanLimit(any(), any());
+    }
+
+    @Test
+    void updateLoanLimit_withCustomerRole_returnsForbidden() throws Exception {
+        UUID id = UUID.randomUUID();
+        UpdateLoanLimitRequest request = new UpdateLoanLimitRequest(BigDecimal.valueOf(20000));
+
+        mockMvc.perform(patch("/api/v1/customers/{id}/loan-limit", id)
+                        .header("X-User-Role", "CUSTOMER")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        verify(customerService, never()).updateLoanLimit(any(), any());
+    }
+
+    @Test
+    void updateLoanLimit_missingRoleHeader_returnsBadRequest() throws Exception {
+        UUID id = UUID.randomUUID();
+        UpdateLoanLimitRequest request = new UpdateLoanLimitRequest(BigDecimal.valueOf(20000));
+
+        mockMvc.perform(patch("/api/v1/customers/{id}/loan-limit", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
 
         verify(customerService, never()).updateLoanLimit(any(), any());
     }

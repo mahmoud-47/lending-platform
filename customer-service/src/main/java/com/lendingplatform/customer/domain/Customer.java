@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.math.BigDecimal;
@@ -59,6 +60,10 @@ public class Customer extends Auditable {
     @Max(28)
     @Column(name = "consolidated_billing_day")
     private Integer consolidatedBillingDay;
+
+    @Version
+    @Column(name = "version")
+    private Long version;
 
     public Customer(
             String firstName,

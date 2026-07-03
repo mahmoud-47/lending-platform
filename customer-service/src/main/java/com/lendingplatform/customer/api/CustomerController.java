@@ -5,13 +5,14 @@ import com.lendingplatform.customer.dto.CustomerRequest;
 import com.lendingplatform.customer.dto.CustomerResponse;
 import com.lendingplatform.customer.dto.UpdateLoanLimitRequest;
 import com.lendingplatform.customer.dto.UpdateStatusRequest;
+import com.lendingplatform.customer.security.RoleGuard;
 import com.lendingplatform.customer.service.CustomerService;
 import jakarta.validation.Valid;
+import java.net.URI;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 @RestController
 @RequestMapping("/api/v1/customers")
@@ -41,7 +43,12 @@ public class CustomerController {
     public ResponseEntity<CustomerResponse> create(
             @Valid @RequestBody CustomerRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(customerService.create(request, idempotencyKey));
+        CustomerResponse response = customerService.create(request, idempotencyKey);
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                .path("/{id}")
+                .buildAndExpand(response.id())
+                .toUri();
+        return ResponseEntity.created(location).body(response);
     }
 
     @GetMapping("/{id}")
@@ -56,13 +63,19 @@ public class CustomerController {
 
     @PatchMapping("/{id}/status")
     public ResponseEntity<CustomerResponse> updateStatus(
-            @PathVariable UUID id, @Valid @RequestBody UpdateStatusRequest request) {
+            @RequestHeader("X-User-Role") String userRole,
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateStatusRequest request) {
+        RoleGuard.requireAdmin(userRole);
         return ResponseEntity.ok(customerService.updateStatus(id, request));
     }
 
     @PatchMapping("/{id}/loan-limit")
     public ResponseEntity<CustomerResponse> updateLoanLimit(
-            @PathVariable UUID id, @Valid @RequestBody UpdateLoanLimitRequest request) {
+            @RequestHeader("X-User-Role") String userRole,
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateLoanLimitRequest request) {
+        RoleGuard.requireAdmin(userRole);
         return ResponseEntity.ok(customerService.updateLoanLimit(id, request));
     }
 
