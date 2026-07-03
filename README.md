@@ -21,6 +21,7 @@ Spring Cloud.
   - [System Diagram](#system-diagram)
   - [Observability](#observability)
   - [Connection and Thread Pools](#connection-and-thread-pools)
+  - [Known Limitations](#known-limitations)
   - [Test Coverage](#test-coverage)
   - [Project Layout](#project-layout)
 
@@ -43,7 +44,12 @@ docker compose up --build
 This builds all seven services and starts Postgres (with all five databases created
 automatically via `infra/postgres-init`), RabbitMQ, Zipkin, Prometheus, Grafana, and the
 platform itself. First build downloads a fair amount (base images + Maven dependencies), so
-expect several minutes on a cold cache — subsequent builds are much faster.
+expect several minutes on a cold cache; subsequent builds are much faster.
+
+Every application service defines a `HEALTHCHECK` against its own `/actuator/health`, and
+`depends_on` conditions use `service_healthy` rather than `service_started` throughout, so
+`api-gateway` and every service that talks to Eureka only start once what they depend on is
+actually accepting traffic, not merely running.
 
 Once it's up:
 - API entry point: `http://localhost:8080`
@@ -55,7 +61,7 @@ Once it's up:
 
 To send real emails via the EMAIL notification channel, set `MAIL_USERNAME` and `MAIL_PASSWORD`
 in `.env` (e.g. a Mailtrap sandbox inbox). Without them, EMAIL sends fail gracefully and are
-recorded as `FAILED` in `notification_logs` — nothing else in the platform depends on it.
+recorded as `FAILED` in `notification_logs`; nothing else in the platform depends on it.
 
 All other values in `.env` (database credentials, RabbitMQ credentials, host ports, the JWT
 signing secret, Grafana's admin password) are safe local defaults; change them for anything
@@ -80,16 +86,16 @@ mvn -pl api-gateway spring-boot:run         # start last
 ```
 
 Create the five databases first (`auth_db`, `product_db`, `customer_db`, `loan_db`,
-`notification_db`) — each service creates its own tables automatically via Flyway on startup.
+`notification_db`); each service creates its own tables automatically via Flyway on startup.
 
 ### Seed Data
 
 Every service ships a `V2__seed_demo_*.sql` Flyway migration that runs automatically on first
 startup, so the platform is explorable immediately without any manual setup:
 
-- **product-service**: two products — `QuickLoan30D` (30-day fixed, lump sum) and
+- **product-service**: two products, `QuickLoan30D` (30-day fixed, lump sum) and
   `InstallmentLoan6M` (6-month fixed, 3 instalments), each with realistic fees configured.
-- **customer-service**: two customers — Amara Diallo (individual billing) and Kwame Mensah
+- **customer-service**: two customers, Amara Diallo (individual billing) and Kwame Mensah
   (consolidated billing, anchored to the 25th of the month), each with a fresh credit profile.
 - **auth-service**: an `admin` user (`ADMIN` role) and an `amara` user (`CUSTOMER` role, linked
   to the Amara Diallo customer record above). Both passwords are `password123`.
@@ -103,7 +109,7 @@ startup, so the platform is explorable immediately without any manual setup:
 mvn test
 ```
 
-Runs the full test suite across all seven modules (294 tests). **Docker must be running** — a
+Runs the full test suite across all seven modules (294 tests). **Docker must be running**: a
 handful of these are real integration tests that start Testcontainers-managed Postgres and
 RabbitMQ containers, so `mvn test` will fail on those classes if the Docker daemon isn't
 reachable. Three kinds of tests make up the suite:
@@ -114,14 +120,15 @@ reachable. Three kinds of tests make up the suite:
   consolidated billing, the loan state machine) is tested directly with no dependencies at all.
 - **`@WebMvcTest`/`@WebFluxTest` controller tests**: real Spring MVC/WebFlux dispatch through
   `MockMvc`/`WebTestClient` with a mocked service layer, exercising request mapping, Bean
-  Validation, JSON (de)serialization, and `GlobalExceptionHandler` wiring end to end — one per
+  Validation, JSON (de)serialization, and `GlobalExceptionHandler` wiring end to end, one per
   controller across all seven modules.
 - **Testcontainers integration tests** (auth-service, product-service, customer-service,
   loan-service, notification-service): `@SpringBootTest` against a real Postgres (and, where a
   module has a `@RabbitListener`, a real RabbitMQ) container, proving persistence-level behavior
-  no mock can — e.g. the self-registration role restriction, the customer idempotency dedupe
-  table, consolidated billing day-clamping surviving a real Hibernate round-trip, and the sweep
-  job's transaction-rollback-on-failure semantics.
+  no mock can, e.g. the self-registration role restriction, the customer idempotency dedupe
+  table (including a genuine concurrent-request race), consolidated billing day-clamping
+  surviving a real Hibernate round-trip, and the sweep job's transaction-rollback-on-failure
+  semantics.
 
 Coverage numbers are in [Test Coverage](#test-coverage) below.
 
@@ -137,9 +144,9 @@ Each service exposes its own OpenAPI spec at `/v3/api-docs` and Swagger UI at
 Click **Authorize** and paste a JWT (obtained from `/auth/login`, see below) to have it applied
 automatically to every subsequent "Try it out" call.
 
-**Pagination**: the four list endpoints with no natural filter — `GET /api/v1/products`,
-`GET /api/v1/customers`, `GET /api/v1/notification-rules`, `GET /api/v1/notification-templates`
-— return a Spring `Page<T>` (`content`, `totalElements`, `totalPages`, etc.) rather than a raw
+**Pagination**: the four list endpoints with no natural filter (`GET /api/v1/products`,
+`GET /api/v1/customers`, `GET /api/v1/notification-rules`, `GET /api/v1/notification-templates`)
+return a Spring `Page<T>` (`content`, `totalElements`, `totalPages`, etc.) rather than a raw
 array, using standard `page`/`size`/`sort` query parameters (default page size 20).
 
 ### Trying It Out
@@ -226,7 +233,7 @@ curl -s -X POST http://localhost:8080/auth/me/complete-profile \
 | Testing | JUnit 5, Mockito, MockMvc/WebTestClient, Testcontainers | via Boot |
 | Coverage | JaCoCo | 0.8.12 |
 | Build | Maven (multi-module) | 3.9.x |
-| Containerisation | Docker + Docker Compose | — |
+| Containerisation | Docker + Docker Compose | n/a |
 
 ### Services and Communication
 
@@ -263,9 +270,19 @@ behind each):
 - **Sweep jobs** (Quartz, JDBC-backed so schedules survive restarts) retry on failure (15 min
   apart, up to 3 attempts) and are idempotent: fee charges are keyed by
   `(loan, fee type, day)`, so a retried run never double-charges. An hourly self-check job
-  detects a sweep that never completed and logs an alert (mocked — no real paging integration).
+  detects a sweep that never completed and logs an alert (mocked, no real paging integration).
 - **Credit scoring** is a simple deterministic formula (see `CreditProfile` in customer-service)
   recalculated from loan events, not a synchronous call from loan-service.
+- **Loan limit changes** are refused if they would increase the limit for a HIGH risk-band
+  customer (a decrease is always allowed, since it only reduces exposure), tying the endpoint to
+  the credit-scoring engine instead of accepting any value regardless of creditworthiness. Who
+  changed a limit and when is captured on every write by JPA auditing on `Customer`
+  (`updated_by`/`updated_at`, sourced from the `X-User-Id` header).
+- **Customer creation with an Idempotency-Key** runs its insert in an explicit, self-contained
+  transaction so a real race between two concurrent requests carrying the same key is caught and
+  resolved (the loser rolls back and returns the winner's customer) instead of surfacing a raw
+  500, and so a race on email/phone/national ID past the pre-checks surfaces as the same 409 the
+  pre-checks themselves return rather than a raw constraint-violation error.
 - **JWT** is HS256, validated once at the gateway (never re-validated downstream); downstream
   services trust `X-User-Id` / `X-User-Role` / `X-Customer-Id` headers because they're
   unreachable except through the gateway.
@@ -279,13 +296,13 @@ behind each):
 - **Structured logs**: every service logs JSON (via `logstash-logback-encoder`) with `traceId`/
   `spanId` fields, ready to ship to any log aggregator.
 - **Distributed tracing**: every request gets a trace exported to Zipkin
-  (`http://localhost:9411`) — Feign calls and RabbitMQ messages propagate trace context across
+  (`http://localhost:9411`); Feign calls and RabbitMQ messages propagate trace context across
   service boundaries, so a single loan disbursement shows up as one connected trace.
 - **Metrics**: every service exposes `/actuator/prometheus`; Prometheus scrapes all of them
   every 15s (config in `infra/prometheus/prometheus.yml`); Grafana can point at Prometheus as
   a data source to build dashboards.
 - **Health**: `/actuator/health` on every service reports database, RabbitMQ (where relevant),
-  and — for loan-service — the sweep-job confirmation status.
+  and, for loan-service, the sweep-job confirmation status.
 
 ### Connection and Thread Pools
 
@@ -298,15 +315,44 @@ local defaults; see `.env.example` for the full list.
 | HikariCP (JDBC) | auth, product, customer, loan, notification-service | `DB_POOL_MAX_SIZE` → 10, `DB_POOL_MIN_IDLE` → 5, `DB_POOL_CONNECTION_TIMEOUT` → 30000ms, `DB_POOL_IDLE_TIMEOUT` → 600000ms, `DB_POOL_MAX_LIFETIME` → 1800000ms |
 | Tomcat request threads | Same 5 servlet-based services | `SERVER_THREADS_MAX` → 200, `SERVER_THREADS_MIN_SPARE` → 10 |
 | RabbitMQ channel pool | customer, loan, notification-service | `RABBITMQ_CHANNEL_POOL_SIZE` → 25 |
-| RabbitMQ listener concurrency | customer-service, notification-service (the two consumers — loan-service only publishes) | `RABBITMQ_LISTENER_CONCURRENCY` → 3, `RABBITMQ_LISTENER_MAX_CONCURRENCY` → 10 |
+| RabbitMQ listener concurrency | customer-service, notification-service (the two consumers; loan-service only publishes) | `RABBITMQ_LISTENER_CONCURRENCY` → 3, `RABBITMQ_LISTENER_MAX_CONCURRENCY` → 10 |
 | Quartz scheduler thread pool | loan-service | `QUARTZ_THREAD_POOL_SIZE` → 5 |
 | Gateway outbound HTTP client pool | api-gateway | `GATEWAY_HTTP_CLIENT_MAX_CONNECTIONS` → 500, `GATEWAY_HTTP_CLIENT_MAX_IDLE_TIME` → 15s |
 
 Each JDBC-backed service gives its Hikari pool a distinct `pool-name` (e.g.
 `auth-service-pool`) so it's identifiable in logs and JMX/metrics rather than the default
 anonymous `HikariPool-1`. The gateway is reactive (Netty/WebFlux), so it has no traditional
-request-thread pool to size — its equivalent tuning knob is the connection pool used for
+request-thread pool to size; its equivalent tuning knob is the connection pool used for
 outbound calls to downstream services.
+
+### Known Limitations
+
+Scope decisions and simplifications made deliberately, listed here rather than left to be
+discovered:
+
+- **SMS and Push notification channels are stubs.** They log the message they would have sent
+  instead of calling a real provider (Twilio, Firebase Cloud Messaging, or similar); only EMAIL
+  actually sends. Each channel is a `NotificationChannelDispatcher` implementation registered by
+  `NotificationChannel`, so wiring in a real SMS/Push provider is a matter of adding a new
+  implementation, not changing `NotificationServiceImpl`.
+- **Notification targeting covers event type, product, and customer risk band, not a general
+  segment or per-customer preference model.** A rule can restrict itself to a product and/or a
+  risk band, but there is no concept of an arbitrary customer segment, and no per-customer record
+  of which channel a given customer prefers to be reached on.
+- **Product fee timing and accrual conditions are fixed policy, not configurable per product.**
+  The service fee is always charged at disbursement (`LoanServiceImpl.disburse`); the daily fee
+  always accrues once per calendar day while a loan is overdue, gated only by the sweep job's
+  idempotency check (`LoanFeeRecordRepository.existsByLoanIdAndFeeTypeAndChargedFor`). Neither
+  behavior is a field on `ProductFee`, so a product cannot choose a different timing or accrual
+  rule without a code change.
+- **Exception handling and JWT-claim header parsing are duplicated across services rather than
+  extracted into a shared library.** Each of the five business services has its own
+  near-identical `GlobalExceptionHandler`, and the gateway's forwarded-header contract
+  (`X-User-Id`/`X-User-Role`/`X-Customer-Id`) is read independently wherever a service needs it.
+  This keeps every service independently buildable and deployable with no shared artifact between
+  them, at the cost of the same handful of classes being copied five times.
+- **The system diagram is a placeholder.** See [System Diagram](#system-diagram); no generated
+  image is included.
 
 ### Test Coverage
 
@@ -314,9 +360,9 @@ Coverage is measured with [JaCoCo](https://www.jacoco.org/jacoco/) (`jacoco-mave
 wired into the root `pom.xml`), instrumented automatically on every `mvn test` run. Each
 module gets its own report at `<module>/target/site/jacoco/index.html`.
 
-The ratio excludes categories with no testable logic — generated MapStruct mapper
+The ratio excludes categories with no testable logic: generated MapStruct mapper
 implementations, plain DTO records, `@Configuration` bean-wiring classes, and each service's
-`*Application` bootstrap class — so the number reflects actual business-logic coverage rather
+`*Application` bootstrap class, so the number reflects actual business-logic coverage rather
 than being diluted by boilerplate. Everything else (controllers, exception handlers, security,
 Feign fallback factories, Quartz sweep jobs) counts against the ratio, including classes with
 awkward-to-test infrastructure dependencies.
@@ -329,7 +375,7 @@ awkward-to-test infrastructure dependencies.
 | customer-service | 94.5% |
 | loan-service | 92.9% |
 | product-service | 87.2% |
-| service-registry | n/a — its only class is the excluded `@EnableEurekaServer` bootstrap class; covered instead by a context-load smoke test |
+| service-registry | n/a: its only class is the excluded `@EnableEurekaServer` bootstrap class; covered instead by a context-load smoke test |
 | **Combined** | **93.9%** (1212/1291 measurable lines) |
 
 ### Project Layout
