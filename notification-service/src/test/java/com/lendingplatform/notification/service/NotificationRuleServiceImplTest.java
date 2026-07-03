@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.lendingplatform.notification.domain.NotificationChannel;
 import com.lendingplatform.notification.domain.NotificationEventType;
 import com.lendingplatform.notification.domain.NotificationRule;
+import com.lendingplatform.notification.domain.RiskBand;
 import com.lendingplatform.notification.dto.NotificationRuleRequest;
 import com.lendingplatform.notification.dto.NotificationRuleResponse;
 import com.lendingplatform.notification.exception.ResourceNotFoundException;
@@ -47,11 +48,11 @@ class NotificationRuleServiceImplTest {
     @Test
     void createsAndSavesRule() {
         UUID productId = UUID.randomUUID();
-        NotificationRuleRequest request =
-                new NotificationRuleRequest(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, productId);
+        NotificationRuleRequest request = new NotificationRuleRequest(
+                NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, productId, null);
         NotificationRule saved = new NotificationRule(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, productId);
         NotificationRuleResponse response = new NotificationRuleResponse(
-                saved.getId(), NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, true, 0, 3, productId);
+                saved.getId(), NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, true, 0, 3, productId, null);
 
         when(notificationRuleRepository.save(any(NotificationRule.class))).thenReturn(saved);
         when(notificationMapper.toResponse(saved)).thenReturn(response);
@@ -67,10 +68,30 @@ class NotificationRuleServiceImplTest {
     }
 
     @Test
+    void createsAndSavesRuleWithRiskBand() {
+        NotificationRuleRequest request = new NotificationRuleRequest(
+                NotificationEventType.LOAN_OVERDUE, NotificationChannel.PUSH, null, RiskBand.HIGH);
+        NotificationRule saved = new NotificationRule(
+                NotificationEventType.LOAN_OVERDUE, NotificationChannel.PUSH, null, RiskBand.HIGH);
+        NotificationRuleResponse response = new NotificationRuleResponse(
+                saved.getId(), NotificationEventType.LOAN_OVERDUE, NotificationChannel.PUSH, true, 0, 3, null, RiskBand.HIGH);
+
+        when(notificationRuleRepository.save(any(NotificationRule.class))).thenReturn(saved);
+        when(notificationMapper.toResponse(saved)).thenReturn(response);
+
+        NotificationRuleResponse result = service.create(request);
+
+        ArgumentCaptor<NotificationRule> captor = ArgumentCaptor.forClass(NotificationRule.class);
+        verify(notificationRuleRepository).save(captor.capture());
+        assertThat(captor.getValue().getRiskBand()).isEqualTo(RiskBand.HIGH);
+        assertThat(result.riskBand()).isEqualTo(RiskBand.HIGH);
+    }
+
+    @Test
     void listsAllRulesMappedToResponses() {
         NotificationRule rule = new NotificationRule(NotificationEventType.LOAN_OVERDUE, NotificationChannel.SMS, null);
         NotificationRuleResponse response = new NotificationRuleResponse(
-                rule.getId(), NotificationEventType.LOAN_OVERDUE, NotificationChannel.SMS, true, 0, 3, null);
+                rule.getId(), NotificationEventType.LOAN_OVERDUE, NotificationChannel.SMS, true, 0, 3, null, null);
         Pageable pageable = PageRequest.of(0, 20);
 
         when(notificationRuleRepository.findAll(pageable)).thenReturn(new PageImpl<>(List.of(rule)));

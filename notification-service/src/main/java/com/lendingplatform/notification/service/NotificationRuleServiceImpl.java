@@ -26,7 +26,8 @@ public class NotificationRuleServiceImpl implements NotificationRuleService {
     @Override
     @Transactional
     public NotificationRuleResponse create(NotificationRuleRequest request) {
-        NotificationRule rule = new NotificationRule(request.eventType(), request.channel(), request.productId());
+        NotificationRule rule = new NotificationRule(
+                request.eventType(), request.channel(), request.productId(), request.riskBand());
         return notificationMapper.toResponse(notificationRuleRepository.save(rule));
     }
 
