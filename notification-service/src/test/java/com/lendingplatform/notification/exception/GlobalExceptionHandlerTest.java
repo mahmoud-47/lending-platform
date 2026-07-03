@@ -71,4 +71,16 @@ class GlobalExceptionHandlerTest {
         assertThat(result.getBody()).isNotNull();
         assertThat(result.getBody().message()).isEqualTo("Validation failed");
     }
+
+    @Test
+    void handleUnexpected_returnsInternalServerErrorWithGenericMessage() {
+        RuntimeException ex = new NullPointerException("boom, something we never expected");
+
+        ResponseEntity<ErrorResponse> result = handler.handleUnexpected(ex, request);
+
+        assertThat(result.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(result.getBody()).isNotNull();
+        assertThat(result.getBody().message()).isEqualTo("an unexpected error occurred");
+        assertThat(result.getBody().message()).doesNotContain("boom");
+    }
 }

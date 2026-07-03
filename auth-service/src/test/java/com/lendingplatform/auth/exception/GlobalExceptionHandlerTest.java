@@ -89,6 +89,18 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody().path()).isEqualTo("/auth/login");
     }
 
+    @Test
+    void handleUnexpected_returnsInternalServerErrorWithGenericMessage() {
+        RuntimeException ex = new NullPointerException("boom, something we never expected");
+
+        ResponseEntity<ErrorResponse> response = handler.handleUnexpected(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        // The real exception message must never leak to the caller.
+        assertThat(response.getBody().message()).isEqualTo("an unexpected error occurred");
+        assertThat(response.getBody().message()).doesNotContain("boom");
+    }
+
     public static class ValidationTarget {
         private String username;
 
