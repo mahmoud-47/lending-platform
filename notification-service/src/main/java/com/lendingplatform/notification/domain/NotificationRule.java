@@ -42,10 +42,22 @@ public class NotificationRule {
     @Column(name = "product_id")
     private UUID productId;
 
+    // Null means "matches any risk band". See NotificationServiceImpl.processEvent - this lets
+    // a rule target e.g. only HIGH-risk customers for a more assertive channel/cadence.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "risk_band")
+    private RiskBand riskBand;
+
     public NotificationRule(NotificationEventType eventType, NotificationChannel channel, UUID productId) {
         this.id = UUID.randomUUID();
         this.eventType = eventType;
         this.channel = channel;
         this.productId = productId;
+    }
+
+    public NotificationRule(
+            NotificationEventType eventType, NotificationChannel channel, UUID productId, RiskBand riskBand) {
+        this(eventType, channel, productId);
+        this.riskBand = riskBand;
     }
 }

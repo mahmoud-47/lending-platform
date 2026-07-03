@@ -94,7 +94,8 @@ startup, so the platform is explorable immediately without any manual setup:
 - **auth-service**: an `admin` user (`ADMIN` role) and an `amara` user (`CUSTOMER` role, linked
   to the Amara Diallo customer record above). Both passwords are `password123`.
 - **notification-service**: templates and enabled rules for every event type, on EMAIL (all
-  events) and SMS (payment-due and overdue reminders).
+  events) and SMS (payment-due and overdue reminders), plus a risk-band-targeted rule: an
+  additional PUSH alert on overdue, only for customers in the `HIGH` risk band.
 
 ### Running Tests
 

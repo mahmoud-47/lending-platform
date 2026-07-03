@@ -288,6 +288,7 @@ public class LoanServiceImpl implements LoanService {
                 loan.getOutstandingBalance(),
                 repaymentAmount,
                 loan.getDueDate(),
-                Instant.now());
+                Instant.now(),
+                customer.riskBand());
     }
 }

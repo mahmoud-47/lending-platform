@@ -33,7 +33,7 @@ class LoanEventPublisherTest {
                 type, UUID.randomUUID(), "LN-1", UUID.randomUUID(), "Amara Diallo",
                 "amara@example.com", "+221700000000", UUID.randomUUID(), "QuickLoan30D",
                 BigDecimal.valueOf(2000), BigDecimal.valueOf(2050), null,
-                LocalDate.now().plusDays(30), Instant.now());
+                LocalDate.now().plusDays(30), Instant.now(), "LOW");
     }
 
     @Test

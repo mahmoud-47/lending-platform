@@ -97,6 +97,7 @@ public class WriteOffSweepJob extends AbstractSweepJob {
                 loan.getOutstandingBalance(),
                 null,
                 loan.getDueDate(),
-                Instant.now()));
+                Instant.now(),
+                customer.riskBand()));
     }
 }

@@ -19,5 +19,6 @@ public record LoanEventMessage(
         BigDecimal outstandingBalance,
         BigDecimal repaymentAmount,
         LocalDate dueDate,
-        Instant eventTimestamp) {
+        Instant eventTimestamp,
+        String customerRiskBand) {
 }

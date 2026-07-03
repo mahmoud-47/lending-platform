@@ -15,6 +15,7 @@ import com.lendingplatform.notification.domain.NotificationLog;
 import com.lendingplatform.notification.domain.NotificationRule;
 import com.lendingplatform.notification.domain.NotificationStatus;
 import com.lendingplatform.notification.domain.NotificationTemplate;
+import com.lendingplatform.notification.domain.RiskBand;
 import com.lendingplatform.notification.messaging.LoanEventMessage;
 import com.lendingplatform.notification.messaging.LoanEventType;
 import com.lendingplatform.notification.repository.NotificationLogRepository;
@@ -68,7 +69,8 @@ class NotificationServiceImplTest {
         return new LoanEventMessage(
                 LoanEventType.LOAN_CREATED, UUID.randomUUID(), "LN-1", UUID.randomUUID(), "Amara",
                 "amara@example.com", "+221700000000", productId, "QuickLoan30D",
-                BigDecimal.valueOf(2000), BigDecimal.valueOf(2050), null, LocalDate.now().plusDays(30), Instant.now());
+                BigDecimal.valueOf(2000), BigDecimal.valueOf(2050), null, LocalDate.now().plusDays(30), Instant.now(),
+                RiskBand.LOW);
     }
 
     @Test
@@ -107,6 +109,60 @@ class NotificationServiceImplTest {
         service.processEvent(event);
 
         verify(notificationTemplateRepository, never()).findByEventTypeAndChannelAndActiveTrue(any(), any());
+    }
+
+    @Test
+    void skipsRuleWhenRiskBandDoesNotMatch() {
+        UUID productId = UUID.randomUUID();
+        LoanEventMessage event = createdEvent(productId); // customerRiskBand = LOW
+        NotificationRule rule = new NotificationRule(
+                NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, null, RiskBand.HIGH);
+
+        when(notificationRuleRepository.findByEventTypeAndEnabledTrue(NotificationEventType.LOAN_CREATED)).thenReturn(List.of(rule));
+
+        service.processEvent(event);
+
+        verify(notificationTemplateRepository, never()).findByEventTypeAndChannelAndActiveTrue(any(), any());
+    }
+
+    @Test
+    void sendsNotificationWhenRiskBandMatches() {
+        UUID productId = UUID.randomUUID();
+        LoanEventMessage event = createdEvent(productId); // customerRiskBand = LOW
+        NotificationRule rule = new NotificationRule(
+                NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, null, RiskBand.LOW);
+        NotificationTemplate template = new NotificationTemplate(
+                NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, "Loan created",
+                "Dear {{customerName}}, your loan {{loanRef}} is ready.");
+
+        when(notificationRuleRepository.findByEventTypeAndEnabledTrue(NotificationEventType.LOAN_CREATED)).thenReturn(List.of(rule));
+        when(notificationTemplateRepository.findByEventTypeAndChannelAndActiveTrue(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL))
+                .thenReturn(Optional.of(template));
+        when(channelDispatcherRegistry.get(NotificationChannel.EMAIL)).thenReturn(dispatcher);
+
+        service.processEvent(event);
+
+        verify(notificationLogRepository, org.mockito.Mockito.atLeastOnce()).save(any());
+    }
+
+    @Test
+    void sendsNotificationWhenRuleHasNoRiskBandRestriction() {
+        UUID productId = UUID.randomUUID();
+        LoanEventMessage event = createdEvent(productId); // customerRiskBand = LOW
+        // 3-arg constructor leaves riskBand null, meaning "matches any risk band".
+        NotificationRule rule = new NotificationRule(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, null);
+        NotificationTemplate template = new NotificationTemplate(
+                NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, "Loan created",
+                "Dear {{customerName}}, your loan {{loanRef}} is ready.");
+
+        when(notificationRuleRepository.findByEventTypeAndEnabledTrue(NotificationEventType.LOAN_CREATED)).thenReturn(List.of(rule));
+        when(notificationTemplateRepository.findByEventTypeAndChannelAndActiveTrue(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL))
+                .thenReturn(Optional.of(template));
+        when(channelDispatcherRegistry.get(NotificationChannel.EMAIL)).thenReturn(dispatcher);
+
+        service.processEvent(event);
+
+        verify(notificationLogRepository, org.mockito.Mockito.atLeastOnce()).save(any());
     }
 
     @Test

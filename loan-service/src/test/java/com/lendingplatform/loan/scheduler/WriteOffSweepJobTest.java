@@ -122,7 +122,7 @@ class WriteOffSweepJobTest {
     }
 
     private CustomerResponse customer(UUID id) {
-        return new CustomerResponse(id, "Jane", "Doe", "jane@example.com", "+221700000000", "ACTIVE", BigDecimal.valueOf(10000), null);
+        return new CustomerResponse(id, "Jane", "Doe", "jane@example.com", "+221700000000", "ACTIVE", BigDecimal.valueOf(10000), null, "LOW");
     }
 
     @Test

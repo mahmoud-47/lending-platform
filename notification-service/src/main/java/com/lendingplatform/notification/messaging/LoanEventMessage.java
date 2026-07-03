@@ -1,5 +1,6 @@
 package com.lendingplatform.notification.messaging;
 
+import com.lendingplatform.notification.domain.RiskBand;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -19,5 +20,6 @@ public record LoanEventMessage(
         BigDecimal outstandingBalance,
         BigDecimal repaymentAmount,
         LocalDate dueDate,
-        Instant eventTimestamp) {
+        Instant eventTimestamp,
+        RiskBand customerRiskBand) {
 }

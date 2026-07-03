@@ -1,6 +1,7 @@
 package com.lendingplatform.customer.dto;
 
 import com.lendingplatform.customer.domain.CustomerStatus;
+import com.lendingplatform.customer.domain.RiskBand;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -16,5 +17,6 @@ public record CustomerResponse(
         String address,
         CustomerStatus status,
         BigDecimal loanLimit,
-        Integer consolidatedBillingDay) {
+        Integer consolidatedBillingDay,
+        RiskBand riskBand) {
 }

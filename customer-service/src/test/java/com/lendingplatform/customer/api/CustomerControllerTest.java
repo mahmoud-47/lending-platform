@@ -41,7 +41,7 @@ class CustomerControllerTest {
     private CustomerResponse sampleResponse(UUID id) {
         return new CustomerResponse(id, "Amara", "Diallo", "amara@example.com",
                 "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
-                CustomerStatus.ACTIVE, BigDecimal.valueOf(10000), null);
+                CustomerStatus.ACTIVE, BigDecimal.valueOf(10000), null, RiskBand.LOW);
     }
 
     @Test

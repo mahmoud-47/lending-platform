@@ -52,6 +52,9 @@ public class NotificationServiceImpl implements NotificationService {
             if (rule.getProductId() != null && !rule.getProductId().equals(event.productId())) {
                 continue;
             }
+            if (rule.getRiskBand() != null && !rule.getRiskBand().equals(event.customerRiskBand())) {
+                continue;
+            }
             processRule(event, eventType, rule);
         }
     }

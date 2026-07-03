@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import com.lendingplatform.customer.domain.CreditProfile;
 import com.lendingplatform.customer.domain.Customer;
 import com.lendingplatform.customer.domain.CustomerStatus;
 import com.lendingplatform.customer.domain.IdempotencyKey;
+import com.lendingplatform.customer.domain.RiskBand;
 import com.lendingplatform.customer.dto.CustomerRequest;
 import com.lendingplatform.customer.dto.CustomerResponse;
 import com.lendingplatform.customer.dto.UpdateLoanLimitRequest;
@@ -56,15 +58,19 @@ class CustomerServiceImplTest {
                 LocalDate.of(1990, 1, 1), "Dakar", loanLimit);
     }
 
+    private CustomerResponse sampleResponse(UUID id, BigDecimal loanLimit) {
+        return new CustomerResponse(id, "Amara", "Diallo", "amara@example.com",
+                "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
+                CustomerStatus.ACTIVE, loanLimit, null, RiskBand.LOW);
+    }
+
     @Test
     void create_persistsCustomerAndDefaultCreditProfile() {
         when(customerRepository.existsByEmail(any())).thenReturn(false);
         when(customerRepository.existsByPhone(any())).thenReturn(false);
         when(customerRepository.existsByNationalId(any())).thenReturn(false);
-        when(customerMapper.toResponse(any(Customer.class))).thenReturn(
-                new CustomerResponse(UUID.randomUUID(), "Amara", "Diallo", "amara@example.com",
-                        "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
-                        CustomerStatus.ACTIVE, BigDecimal.valueOf(10000), null));
+        when(customerMapper.toResponse(any(Customer.class), any(RiskBand.class)))
+                .thenReturn(sampleResponse(UUID.randomUUID(), BigDecimal.valueOf(10000)));
 
         CustomerResponse response = service.create(validRequest(BigDecimal.valueOf(10000)), null);
 
@@ -80,10 +86,8 @@ class CustomerServiceImplTest {
         when(customerRepository.existsByPhone(any())).thenReturn(false);
         when(customerRepository.existsByNationalId(any())).thenReturn(false);
         org.mockito.ArgumentCaptor<Customer> captor = org.mockito.ArgumentCaptor.forClass(Customer.class);
-        when(customerMapper.toResponse(any(Customer.class))).thenReturn(
-                new CustomerResponse(UUID.randomUUID(), "Amara", "Diallo", "amara@example.com",
-                        "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
-                        CustomerStatus.ACTIVE, BigDecimal.valueOf(5000), null));
+        when(customerMapper.toResponse(any(Customer.class), any(RiskBand.class)))
+                .thenReturn(sampleResponse(UUID.randomUUID(), BigDecimal.valueOf(5000)));
 
         service.create(validRequest(null), null);
 
@@ -105,10 +109,8 @@ class CustomerServiceImplTest {
         when(customerRepository.existsByEmail(any())).thenReturn(false);
         when(customerRepository.existsByPhone(any())).thenReturn(false);
         when(customerRepository.existsByNationalId(any())).thenReturn(false);
-        when(customerMapper.toResponse(any(Customer.class))).thenReturn(
-                new CustomerResponse(UUID.randomUUID(), "Amara", "Diallo", "amara@example.com",
-                        "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
-                        CustomerStatus.ACTIVE, BigDecimal.valueOf(10000), null));
+        when(customerMapper.toResponse(any(Customer.class), any(RiskBand.class)))
+                .thenReturn(sampleResponse(UUID.randomUUID(), BigDecimal.valueOf(10000)));
 
         service.create(validRequest(BigDecimal.valueOf(10000)), "key-1");
 
@@ -120,17 +122,16 @@ class CustomerServiceImplTest {
 
     @Test
     void create_withPreviouslySeenIdempotencyKey_returnsOriginalCustomerWithoutRecreating() {
-        UUID originalCustomerId = UUID.randomUUID();
         Customer originalCustomer = new Customer(
                 "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
                 LocalDate.of(1990, 1, 1), "Dakar", BigDecimal.valueOf(10000));
+        UUID originalCustomerId = originalCustomer.getId();
         when(idempotencyKeyRepository.findById("key-1"))
                 .thenReturn(Optional.of(new IdempotencyKey("key-1", originalCustomerId)));
         when(customerRepository.findById(originalCustomerId)).thenReturn(Optional.of(originalCustomer));
-        when(customerMapper.toResponse(originalCustomer)).thenReturn(
-                new CustomerResponse(originalCustomerId, "Amara", "Diallo", "amara@example.com",
-                        "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
-                        CustomerStatus.ACTIVE, BigDecimal.valueOf(10000), null));
+        when(creditProfileRepository.findByCustomerId(originalCustomerId)).thenReturn(Optional.empty());
+        when(customerMapper.toResponse(originalCustomer, RiskBand.LOW))
+                .thenReturn(sampleResponse(originalCustomerId, BigDecimal.valueOf(10000)));
 
         CustomerResponse response = service.create(validRequest(BigDecimal.valueOf(10000)), "key-1");
 
@@ -155,10 +156,11 @@ class CustomerServiceImplTest {
                 "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
                 LocalDate.of(1990, 1, 1), "Dakar", BigDecimal.valueOf(5000));
         when(customerRepository.findById(customer.getId())).thenReturn(Optional.of(customer));
-        when(customerMapper.toResponse(customer)).thenReturn(
+        when(creditProfileRepository.findByCustomerId(customer.getId())).thenReturn(Optional.empty());
+        when(customerMapper.toResponse(customer, RiskBand.LOW)).thenReturn(
                 new CustomerResponse(customer.getId(), "Amara", "Diallo", "amara@example.com",
                         "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
-                        CustomerStatus.SUSPENDED, BigDecimal.valueOf(5000), null));
+                        CustomerStatus.SUSPENDED, BigDecimal.valueOf(5000), null, RiskBand.LOW));
 
         CustomerResponse response = service.updateStatus(customer.getId(), new UpdateStatusRequest(CustomerStatus.SUSPENDED));
 
@@ -172,13 +174,33 @@ class CustomerServiceImplTest {
                 "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
                 LocalDate.of(1990, 1, 1), "Dakar", BigDecimal.valueOf(5000));
         when(customerRepository.findById(customer.getId())).thenReturn(Optional.of(customer));
-        when(customerMapper.toResponse(customer)).thenReturn(
+        when(creditProfileRepository.findByCustomerId(customer.getId())).thenReturn(Optional.empty());
+        when(customerMapper.toResponse(customer, RiskBand.LOW)).thenReturn(
                 new CustomerResponse(customer.getId(), "Amara", "Diallo", "amara@example.com",
                         "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
-                        CustomerStatus.ACTIVE, BigDecimal.valueOf(20000), null));
+                        CustomerStatus.ACTIVE, BigDecimal.valueOf(20000), null, RiskBand.LOW));
 
         service.updateLoanLimit(customer.getId(), new UpdateLoanLimitRequest(BigDecimal.valueOf(20000)));
 
         assertThat(customer.getLoanLimit()).isEqualByComparingTo("20000");
+    }
+
+    @Test
+    void toResponse_usesActualRiskBandFromCreditProfileWhenPresent() {
+        Customer customer = new Customer(
+                "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
+                LocalDate.of(1990, 1, 1), "Dakar", BigDecimal.valueOf(5000));
+        CreditProfile highRiskProfile = new CreditProfile(customer.getId());
+        highRiskProfile.setRiskBand(RiskBand.HIGH);
+        when(customerRepository.findById(customer.getId())).thenReturn(Optional.of(customer));
+        when(creditProfileRepository.findByCustomerId(customer.getId())).thenReturn(Optional.of(highRiskProfile));
+        when(customerMapper.toResponse(customer, RiskBand.HIGH)).thenReturn(
+                new CustomerResponse(customer.getId(), "Amara", "Diallo", "amara@example.com",
+                        "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
+                        CustomerStatus.ACTIVE, BigDecimal.valueOf(5000), null, RiskBand.HIGH));
+
+        CustomerResponse response = service.getById(customer.getId());
+
+        assertThat(response.riskBand()).isEqualTo(RiskBand.HIGH);
     }
 }

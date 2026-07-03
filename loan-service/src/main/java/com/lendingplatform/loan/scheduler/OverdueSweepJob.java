@@ -152,6 +152,7 @@ public class OverdueSweepJob extends AbstractSweepJob {
                 loan.getOutstandingBalance(),
                 null,
                 loan.getDueDate(),
-                Instant.now());
+                Instant.now(),
+                customer.riskBand());
     }
 }

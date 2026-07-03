@@ -11,7 +11,8 @@ public record CustomerResponse(
         String phone,
         String status,
         BigDecimal loanLimit,
-        Integer consolidatedBillingDay) {
+        Integer consolidatedBillingDay,
+        String riskBand) {
 
     public boolean isActive() {
         return "ACTIVE".equals(status);

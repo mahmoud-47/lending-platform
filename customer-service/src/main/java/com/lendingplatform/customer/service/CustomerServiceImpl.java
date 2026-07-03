@@ -3,6 +3,7 @@ package com.lendingplatform.customer.service;
 import com.lendingplatform.customer.domain.CreditProfile;
 import com.lendingplatform.customer.domain.Customer;
 import com.lendingplatform.customer.domain.IdempotencyKey;
+import com.lendingplatform.customer.domain.RiskBand;
 import com.lendingplatform.customer.dto.CreditProfileResponse;
 import com.lendingplatform.customer.dto.CustomerRequest;
 import com.lendingplatform.customer.dto.CustomerResponse;
@@ -48,7 +49,7 @@ public class CustomerServiceImpl implements CustomerService {
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             Optional<IdempotencyKey> existing = idempotencyKeyRepository.findById(idempotencyKey);
             if (existing.isPresent()) {
-                return customerMapper.toResponse(findOrThrow(existing.get().getCustomerId()));
+                return toResponse(findOrThrow(existing.get().getCustomerId()));
             }
         }
 
@@ -73,25 +74,26 @@ public class CustomerServiceImpl implements CustomerService {
                 request.address(),
                 loanLimit);
         customerRepository.save(customer);
-        creditProfileRepository.save(new CreditProfile(customer.getId()));
+        CreditProfile creditProfile = new CreditProfile(customer.getId());
+        creditProfileRepository.save(creditProfile);
 
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             idempotencyKeyRepository.save(new IdempotencyKey(idempotencyKey, customer.getId()));
         }
 
-        return customerMapper.toResponse(customer);
+        return customerMapper.toResponse(customer, creditProfile.getRiskBand());
     }
 
     @Override
     @Transactional(readOnly = true)
     public CustomerResponse getById(UUID id) {
-        return customerMapper.toResponse(findOrThrow(id));
+        return toResponse(findOrThrow(id));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<CustomerResponse> list() {
-        return customerRepository.findAll().stream().map(customerMapper::toResponse).toList();
+        return customerRepository.findAll().stream().map(this::toResponse).toList();
     }
 
     @Override
@@ -99,7 +101,7 @@ public class CustomerServiceImpl implements CustomerService {
     public CustomerResponse updateStatus(UUID id, UpdateStatusRequest request) {
         Customer customer = findOrThrow(id);
         customer.setStatus(request.status());
-        return customerMapper.toResponse(customer);
+        return toResponse(customer);
     }
 
     @Override
@@ -107,7 +109,7 @@ public class CustomerServiceImpl implements CustomerService {
     public CustomerResponse updateLoanLimit(UUID id, UpdateLoanLimitRequest request) {
         Customer customer = findOrThrow(id);
         customer.setLoanLimit(request.loanLimit());
-        return customerMapper.toResponse(customer);
+        return toResponse(customer);
     }
 
     @Override
@@ -122,5 +124,12 @@ public class CustomerServiceImpl implements CustomerService {
     private Customer findOrThrow(UUID id) {
         return customerRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("customer " + id + " not found"));
+    }
+
+    private CustomerResponse toResponse(Customer customer) {
+        RiskBand riskBand = creditProfileRepository.findByCustomerId(customer.getId())
+                .map(CreditProfile::getRiskBand)
+                .orElse(RiskBand.LOW);
+        return customerMapper.toResponse(customer, riskBand);
     }
 }

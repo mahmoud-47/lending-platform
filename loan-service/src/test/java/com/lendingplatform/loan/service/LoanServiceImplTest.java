@@ -92,7 +92,7 @@ class LoanServiceImplTest {
     }
 
     private CustomerResponse activeCustomer(UUID customerId, BigDecimal loanLimit) {
-        return new CustomerResponse(customerId, "Amara", "Diallo", "amara@example.com", "+221700000000", "ACTIVE", loanLimit, null);
+        return new CustomerResponse(customerId, "Amara", "Diallo", "amara@example.com", "+221700000000", "ACTIVE", loanLimit, null, "LOW");
     }
 
     @Test
@@ -142,7 +142,7 @@ class LoanServiceImplTest {
         UUID customerId = UUID.randomUUID();
         when(productServiceClient.getProduct(productId)).thenReturn(fixedLumpSumProduct(productId));
         when(customerServiceClient.getCustomer(customerId))
-                .thenReturn(new CustomerResponse(customerId, "A", "B", "a@example.com", "+221700000000", "SUSPENDED", BigDecimal.valueOf(10000), null));
+                .thenReturn(new CustomerResponse(customerId, "A", "B", "a@example.com", "+221700000000", "SUSPENDED", BigDecimal.valueOf(10000), null, "LOW"));
 
         assertThatThrownBy(() -> service.disburse(new DisburseLoanRequest(customerId, productId, BigDecimal.valueOf(2000), null)))
                 .isInstanceOf(BusinessRuleException.class);

@@ -73,7 +73,8 @@ public class DueDateReminderJob extends AbstractSweepJob {
                         loan.getOutstandingBalance(),
                         null,
                         loan.getDueDate(),
-                        Instant.now()));
+                        Instant.now(),
+                        customer.riskBand()));
                 processed++;
             } catch (Exception ex) {
                 failed++;
