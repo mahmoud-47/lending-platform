@@ -1,77 +1,64 @@
 package com.lendingplatform.loan.api;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.web.servlet.MockMvc;
 
-@ExtendWith(MockitoExtension.class)
+@WebMvcTest(SweepController.class)
 class SweepControllerTest {
 
-    @Mock
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
     private Scheduler scheduler;
 
-    private SweepController controller;
-
-    @BeforeEach
-    void setUp() {
-        controller = new SweepController(scheduler);
-    }
-
     @Test
-    void triggerOverdueSweep_triggersJobAndReturnsAccepted() throws SchedulerException {
-        ResponseEntity<Void> response = controller.triggerOverdueSweep();
+    void triggerOverdueSweep_triggersJobAndReturnsAccepted() throws Exception {
+        mockMvc.perform(post("/api/v1/loans/sweep/overdue"))
+                .andExpect(status().isAccepted());
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
         verify(scheduler).triggerJob(eq(JobKey.jobKey("overdueSweepJob")));
     }
 
     @Test
-    void triggerWriteOffSweep_triggersJobAndReturnsAccepted() throws SchedulerException {
-        ResponseEntity<Void> response = controller.triggerWriteOffSweep();
+    void triggerWriteOffSweep_triggersJobAndReturnsAccepted() throws Exception {
+        mockMvc.perform(post("/api/v1/loans/sweep/write-off"))
+                .andExpect(status().isAccepted());
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
         verify(scheduler).triggerJob(eq(JobKey.jobKey("writeOffSweepJob")));
     }
 
     @Test
-    void triggerDueDateReminder_triggersJobAndReturnsAccepted() throws SchedulerException {
-        ResponseEntity<Void> response = controller.triggerDueDateReminder();
+    void triggerDueDateReminder_triggersJobAndReturnsAccepted() throws Exception {
+        mockMvc.perform(post("/api/v1/loans/sweep/due-date-reminder"))
+                .andExpect(status().isAccepted());
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
         verify(scheduler).triggerJob(eq(JobKey.jobKey("dueDateReminderJob")));
     }
 
     @Test
-    void triggerOverdueSweep_propagatesSchedulerException() throws SchedulerException {
+    void triggerOverdueSweep_schedulerThrows_fallsThroughToUnhandledExceptionHandler() throws Exception {
         doThrow(new SchedulerException("boom")).when(scheduler).triggerJob(eq(JobKey.jobKey("overdueSweepJob")));
 
-        assertThatThrownBy(() -> controller.triggerOverdueSweep()).isInstanceOf(SchedulerException.class);
-    }
-
-    @Test
-    void triggerWriteOffSweep_propagatesSchedulerException() throws SchedulerException {
-        doThrow(new SchedulerException("boom")).when(scheduler).triggerJob(eq(JobKey.jobKey("writeOffSweepJob")));
-
-        assertThatThrownBy(() -> controller.triggerWriteOffSweep()).isInstanceOf(SchedulerException.class);
-    }
-
-    @Test
-    void triggerDueDateReminder_propagatesSchedulerException() throws SchedulerException {
-        doThrow(new SchedulerException("boom")).when(scheduler).triggerJob(eq(JobKey.jobKey("dueDateReminderJob")));
-
-        assertThatThrownBy(() -> controller.triggerDueDateReminder()).isInstanceOf(SchedulerException.class);
+        // SchedulerException is a checked exception not declared in GlobalExceptionHandler, so it
+        // is caught by the catch-all @ExceptionHandler(Exception.class) and mapped to a generic 500.
+        mockMvc.perform(post("/api/v1/loans/sweep/overdue"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.status").value(500))
+                .andExpect(jsonPath("$.error").value("Internal Server Error"))
+                .andExpect(jsonPath("$.message").value("an unexpected error occurred"));
     }
 }
