@@ -16,6 +16,11 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -144,6 +149,45 @@ class CustomerIdempotencyIntegrationTest {
         assertThat(matchingCustomers).hasSize(1);
 
         assertThat(customerRepository.existsByEmail("different.email@example.com")).isFalse();
+    }
+
+    @Test
+    void create_concurrentRequestsWithSameIdempotencyKey_resultInExactlyOneCustomerRow() throws Exception {
+        String idempotencyKey = "idem-key-concurrent-" + UUID.randomUUID();
+        CustomerRequest request = sampleRequest(
+                "concurrent.call@example.com", "+221711110005", "NID-TEST-CONCURRENT");
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch readyLatch = new CountDownLatch(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        java.util.concurrent.Callable<CustomerResponse> raceToCreate = () -> {
+            readyLatch.countDown();
+            startLatch.await();
+            return postCustomer(request, idempotencyKey);
+        };
+
+        try {
+            Future<CustomerResponse> firstCall = executor.submit(raceToCreate);
+            Future<CustomerResponse> secondCall = executor.submit(raceToCreate);
+            readyLatch.await();
+            startLatch.countDown();
+
+            CustomerResponse firstResponse = firstCall.get(15, TimeUnit.SECONDS);
+            CustomerResponse secondResponse = secondCall.get(15, TimeUnit.SECONDS);
+
+            // Both concurrent callers must see the SAME customer - one of them lost the race on
+            // the idempotency_keys primary key, and CustomerServiceImpl.create resolves that by
+            // rolling back and returning whichever row actually won, instead of surfacing the
+            // raw unique-constraint violation as a 500.
+            assertThat(firstResponse.id()).isEqualTo(secondResponse.id());
+
+            List<Customer> matchingCustomers = customerRepository.findAll().stream()
+                    .filter(c -> c.getEmail().equals("concurrent.call@example.com"))
+                    .toList();
+            assertThat(matchingCustomers).hasSize(1);
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test

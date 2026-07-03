@@ -3,6 +3,7 @@ package com.lendingplatform.customer.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import com.lendingplatform.customer.domain.CreditProfile;
@@ -29,6 +30,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @ExtendWith(MockitoExtension.class)
 class CustomerServiceImplTest {
@@ -45,11 +49,20 @@ class CustomerServiceImplTest {
     @Mock
     private CustomerMapper customerMapper;
 
+    @Mock
+    private TransactionTemplate transactionTemplate;
+
     private CustomerServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new CustomerServiceImpl(customerRepository, creditProfileRepository, idempotencyKeyRepository, customerMapper);
+        service = new CustomerServiceImpl(
+                customerRepository, creditProfileRepository, idempotencyKeyRepository, customerMapper, transactionTemplate);
+
+        lenient().when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
+            TransactionCallback<CustomerResponse> callback = invocation.getArgument(0);
+            return callback.doInTransaction(null);
+        });
     }
 
     private CustomerRequest validRequest(BigDecimal loanLimit) {
@@ -77,7 +90,7 @@ class CustomerServiceImplTest {
         assertThat(response.loanLimit()).isEqualByComparingTo("10000");
         org.mockito.Mockito.verify(customerRepository).save(any(Customer.class));
         org.mockito.Mockito.verify(creditProfileRepository).save(any());
-        org.mockito.Mockito.verify(idempotencyKeyRepository, org.mockito.Mockito.never()).save(any());
+        org.mockito.Mockito.verifyNoInteractions(idempotencyKeyRepository);
     }
 
     @Test
@@ -115,7 +128,7 @@ class CustomerServiceImplTest {
         service.create(validRequest(BigDecimal.valueOf(10000)), "key-1");
 
         org.mockito.ArgumentCaptor<IdempotencyKey> captor = org.mockito.ArgumentCaptor.forClass(IdempotencyKey.class);
-        org.mockito.Mockito.verify(idempotencyKeyRepository).save(captor.capture());
+        org.mockito.Mockito.verify(idempotencyKeyRepository).saveAndFlush(captor.capture());
         assertThat(captor.getValue().getKey()).isEqualTo("key-1");
         org.mockito.Mockito.verify(customerRepository).save(any(Customer.class));
     }
@@ -139,7 +152,7 @@ class CustomerServiceImplTest {
         // The retry must be a pure read: no new customer, no uniqueness checks, no second key row.
         org.mockito.Mockito.verify(customerRepository, org.mockito.Mockito.never()).save(any());
         org.mockito.Mockito.verify(customerRepository, org.mockito.Mockito.never()).existsByEmail(any());
-        org.mockito.Mockito.verify(idempotencyKeyRepository, org.mockito.Mockito.never()).save(any());
+        org.mockito.Mockito.verify(idempotencyKeyRepository, org.mockito.Mockito.never()).saveAndFlush(any());
     }
 
     @Test
@@ -199,6 +212,72 @@ class CustomerServiceImplTest {
         service.updateLoanLimit(customer.getId(), new UpdateLoanLimitRequest(BigDecimal.valueOf(20000)));
 
         assertThat(customer.getLoanLimit()).isEqualByComparingTo("20000");
+    }
+
+    @Test
+    void updateLoanLimit_increaseForHighRiskCustomer_throwsBusinessRuleException() {
+        Customer customer = new Customer(
+                "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
+                LocalDate.of(1990, 1, 1), "Dakar", BigDecimal.valueOf(5000));
+        CreditProfile highRiskProfile = new CreditProfile(customer.getId());
+        highRiskProfile.setRiskBand(RiskBand.HIGH);
+        when(customerRepository.findById(customer.getId())).thenReturn(Optional.of(customer));
+        when(creditProfileRepository.findByCustomerId(customer.getId())).thenReturn(Optional.of(highRiskProfile));
+
+        assertThatThrownBy(() ->
+                service.updateLoanLimit(customer.getId(), new UpdateLoanLimitRequest(BigDecimal.valueOf(10000))))
+                .isInstanceOf(BusinessRuleException.class);
+
+        assertThat(customer.getLoanLimit()).isEqualByComparingTo("5000");
+    }
+
+    @Test
+    void updateLoanLimit_decreaseForHighRiskCustomer_isAllowed() {
+        Customer customer = new Customer(
+                "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
+                LocalDate.of(1990, 1, 1), "Dakar", BigDecimal.valueOf(5000));
+        CreditProfile highRiskProfile = new CreditProfile(customer.getId());
+        highRiskProfile.setRiskBand(RiskBand.HIGH);
+        when(customerRepository.findById(customer.getId())).thenReturn(Optional.of(customer));
+        when(creditProfileRepository.findByCustomerId(customer.getId())).thenReturn(Optional.of(highRiskProfile));
+        when(customerMapper.toResponse(customer, RiskBand.HIGH)).thenReturn(
+                new CustomerResponse(customer.getId(), "Amara", "Diallo", "amara@example.com",
+                        "+221700000000", "NID123", LocalDate.of(1990, 1, 1), "Dakar",
+                        CustomerStatus.ACTIVE, BigDecimal.valueOf(2000), null, RiskBand.HIGH));
+
+        service.updateLoanLimit(customer.getId(), new UpdateLoanLimitRequest(BigDecimal.valueOf(2000)));
+
+        assertThat(customer.getLoanLimit()).isEqualByComparingTo("2000");
+    }
+
+    @Test
+    void create_concurrentRequestsWithSameIdempotencyKey_returnsWinningCustomerInsteadOfRawError() {
+        Customer winningCustomer = new Customer(
+                "Amara", "Diallo", "amara@example.com", "+221700000000", "NID123",
+                LocalDate.of(1990, 1, 1), "Dakar", BigDecimal.valueOf(10000));
+        UUID winningCustomerId = winningCustomer.getId();
+        when(idempotencyKeyRepository.findById("key-1"))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new IdempotencyKey("key-1", winningCustomerId)));
+        org.mockito.Mockito.doThrow(new DataIntegrityViolationException("duplicate key"))
+                .when(transactionTemplate).execute(any());
+        when(customerRepository.findById(winningCustomerId)).thenReturn(Optional.of(winningCustomer));
+        when(creditProfileRepository.findByCustomerId(winningCustomerId)).thenReturn(Optional.empty());
+        when(customerMapper.toResponse(winningCustomer, RiskBand.LOW))
+                .thenReturn(sampleResponse(winningCustomerId, BigDecimal.valueOf(10000)));
+
+        CustomerResponse response = service.create(validRequest(BigDecimal.valueOf(10000)), "key-1");
+
+        assertThat(response.id()).isEqualTo(winningCustomerId);
+    }
+
+    @Test
+    void create_concurrentDuplicateWithoutIdempotencyKey_throwsBusinessRuleException() {
+        org.mockito.Mockito.doThrow(new DataIntegrityViolationException("duplicate key"))
+                .when(transactionTemplate).execute(any());
+
+        assertThatThrownBy(() -> service.create(validRequest(BigDecimal.valueOf(10000)), null))
+                .isInstanceOf(BusinessRuleException.class);
     }
 
     @Test

@@ -18,13 +18,19 @@ import com.lendingplatform.customer.repository.IdempotencyKeyRepository;
 import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class CustomerServiceImpl implements CustomerService {
+
+    private static final Logger log = LoggerFactory.getLogger(CustomerServiceImpl.class);
 
     private static final BigDecimal DEFAULT_LOAN_LIMIT = BigDecimal.valueOf(5000);
 
@@ -32,28 +38,55 @@ public class CustomerServiceImpl implements CustomerService {
     private final CreditProfileRepository creditProfileRepository;
     private final IdempotencyKeyRepository idempotencyKeyRepository;
     private final CustomerMapper customerMapper;
+    private final TransactionTemplate transactionTemplate;
 
     public CustomerServiceImpl(
             CustomerRepository customerRepository,
             CreditProfileRepository creditProfileRepository,
             IdempotencyKeyRepository idempotencyKeyRepository,
-            CustomerMapper customerMapper) {
+            CustomerMapper customerMapper,
+            TransactionTemplate transactionTemplate) {
         this.customerRepository = customerRepository;
         this.creditProfileRepository = creditProfileRepository;
         this.idempotencyKeyRepository = idempotencyKeyRepository;
         this.customerMapper = customerMapper;
+        this.transactionTemplate = transactionTemplate;
     }
 
+    /**
+     * Runs the actual insert in its own explicit transaction, rather than a declarative
+     * @Transactional on this method, so a unique-constraint violation - two concurrent requests
+     * racing on the same Idempotency-Key, or on the same email/phone/national ID after both
+     * passed the existsBy* pre-checks below - can be caught here and resolved instead of leaking
+     * as a raw 500. The idempotency_keys row has a foreign key to the customer row, so it must
+     * be inserted second; a losing race is only detectable at that final insert, by which point
+     * the whole attempt has to roll back together. An explicit transaction boundary makes that
+     * rollback-then-recover flow possible, which self-invoking a declaratively-transactional
+     * method on this would not (Spring's proxy-based AOP ignores such self-calls).
+     */
     @Override
-    @Transactional
     public CustomerResponse create(CustomerRequest request, String idempotencyKey) {
-        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            Optional<IdempotencyKey> existing = idempotencyKeyRepository.findById(idempotencyKey);
-            if (existing.isPresent()) {
-                return toResponse(findOrThrow(existing.get().getCustomerId()));
+        boolean hasIdempotencyKey = idempotencyKey != null && !idempotencyKey.isBlank();
+        if (hasIdempotencyKey) {
+            Optional<UUID> existingCustomerId = findCustomerIdForKey(idempotencyKey);
+            if (existingCustomerId.isPresent()) {
+                return toResponse(findOrThrow(existingCustomerId.get()));
             }
         }
 
+        try {
+            return transactionTemplate.execute(status -> createAndPersist(request, idempotencyKey));
+        } catch (DataIntegrityViolationException ex) {
+            if (hasIdempotencyKey) {
+                return findCustomerIdForKey(idempotencyKey)
+                        .map(id -> toResponse(findOrThrow(id)))
+                        .orElseThrow(() -> ex);
+            }
+            throw new BusinessRuleException("a customer with these details already exists");
+        }
+    }
+
+    private CustomerResponse createAndPersist(CustomerRequest request, String idempotencyKey) {
         if (customerRepository.existsByEmail(request.email())) {
             throw new BusinessRuleException("a customer with email '" + request.email() + "' already exists");
         }
@@ -79,10 +112,14 @@ public class CustomerServiceImpl implements CustomerService {
         creditProfileRepository.save(creditProfile);
 
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            idempotencyKeyRepository.save(new IdempotencyKey(idempotencyKey, customer.getId()));
+            idempotencyKeyRepository.saveAndFlush(new IdempotencyKey(idempotencyKey, customer.getId()));
         }
 
         return customerMapper.toResponse(customer, creditProfile.getRiskBand());
+    }
+
+    private Optional<UUID> findCustomerIdForKey(String idempotencyKey) {
+        return idempotencyKeyRepository.findById(idempotencyKey).map(IdempotencyKey::getCustomerId);
     }
 
     @Override
@@ -105,10 +142,29 @@ public class CustomerServiceImpl implements CustomerService {
         return toResponse(customer);
     }
 
+    /**
+     * Increasing a loan limit is refused for a HIGH risk-band customer - lowering it is always
+     * allowed, since that only reduces exposure. Ties this endpoint to the credit-scoring engine
+     * instead of accepting any value from the caller regardless of creditworthiness. Auditing
+     * of who made the change and when is handled separately by the JPA auditing listener on
+     * Customer (see Auditable/JpaAuditingConfig), which stamps updated_by/updated_at from the
+     * X-User-Id header on every save.
+     */
     @Override
     @Transactional
     public CustomerResponse updateLoanLimit(UUID id, UpdateLoanLimitRequest request) {
         Customer customer = findOrThrow(id);
+        RiskBand riskBand = creditProfileRepository.findByCustomerId(id)
+                .map(CreditProfile::getRiskBand)
+                .orElse(RiskBand.LOW);
+
+        if (request.loanLimit().compareTo(customer.getLoanLimit()) > 0 && riskBand == RiskBand.HIGH) {
+            throw new BusinessRuleException(
+                    "cannot increase the loan limit for a HIGH risk-band customer");
+        }
+
+        log.info("loan limit for customer {} changed from {} to {} (risk band {})",
+                id, customer.getLoanLimit(), request.loanLimit(), riskBand);
         customer.setLoanLimit(request.loanLimit());
         return toResponse(customer);
     }
