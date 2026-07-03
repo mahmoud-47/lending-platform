@@ -57,6 +57,12 @@ services:
     environment:
       ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
       TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY}
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8761/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
   auth-service:
     build:
@@ -84,11 +90,17 @@ services:
       DB_POOL_MAX_LIFETIME: ${DB_POOL_MAX_LIFETIME}
       SERVER_THREADS_MAX: ${SERVER_THREADS_MAX}
       SERVER_THREADS_MIN_SPARE: ${SERVER_THREADS_MIN_SPARE}
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8085/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
     depends_on:
       postgres:
         condition: service_healthy
       service-registry:
-        condition: service_started
+        condition: service_healthy
 
   product-service:
     build:
@@ -109,11 +121,17 @@ services:
       DB_POOL_MAX_LIFETIME: ${DB_POOL_MAX_LIFETIME}
       SERVER_THREADS_MAX: ${SERVER_THREADS_MAX}
       SERVER_THREADS_MIN_SPARE: ${SERVER_THREADS_MIN_SPARE}
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
     depends_on:
       postgres:
         condition: service_healthy
       service-registry:
-        condition: service_started
+        condition: service_healthy
 
   customer-service:
     build:
@@ -141,13 +159,19 @@ services:
       RABBITMQ_CHANNEL_POOL_SIZE: ${RABBITMQ_CHANNEL_POOL_SIZE}
       RABBITMQ_LISTENER_CONCURRENCY: ${RABBITMQ_LISTENER_CONCURRENCY}
       RABBITMQ_LISTENER_MAX_CONCURRENCY: ${RABBITMQ_LISTENER_MAX_CONCURRENCY}
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
       service-registry:
-        condition: service_started
+        condition: service_healthy
 
   loan-service:
     build:
@@ -183,13 +207,19 @@ services:
       SERVER_THREADS_MIN_SPARE: ${SERVER_THREADS_MIN_SPARE}
       RABBITMQ_CHANNEL_POOL_SIZE: ${RABBITMQ_CHANNEL_POOL_SIZE}
       QUARTZ_THREAD_POOL_SIZE: ${QUARTZ_THREAD_POOL_SIZE}
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8083/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
       service-registry:
-        condition: service_started
+        condition: service_healthy
 
   notification-service:
     build:
@@ -223,13 +253,19 @@ services:
       RABBITMQ_CHANNEL_POOL_SIZE: ${RABBITMQ_CHANNEL_POOL_SIZE}
       RABBITMQ_LISTENER_CONCURRENCY: ${RABBITMQ_LISTENER_CONCURRENCY}
       RABBITMQ_LISTENER_MAX_CONCURRENCY: ${RABBITMQ_LISTENER_MAX_CONCURRENCY}
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8084/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
       service-registry:
-        condition: service_started
+        condition: service_healthy
 
   api-gateway:
     build:
@@ -250,19 +286,25 @@ services:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
       GATEWAY_HTTP_CLIENT_MAX_CONNECTIONS: ${GATEWAY_HTTP_CLIENT_MAX_CONNECTIONS}
       GATEWAY_HTTP_CLIENT_MAX_IDLE_TIME: ${GATEWAY_HTTP_CLIENT_MAX_IDLE_TIME}
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     depends_on:
       service-registry:
-        condition: service_started
+        condition: service_healthy
       auth-service:
-        condition: service_started
+        condition: service_healthy
       product-service:
-        condition: service_started
+        condition: service_healthy
       customer-service:
-        condition: service_started
+        condition: service_healthy
       loan-service:
-        condition: service_started
+        condition: service_healthy
       notification-service:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   postgres-data:
