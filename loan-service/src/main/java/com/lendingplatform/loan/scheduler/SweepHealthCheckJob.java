@@ -16,9 +16,9 @@ import org.springframework.beans.factory.annotation.Value;
 
 /**
  * Runs hourly. This IS the "confirmation service" from the original resilience notes - not a
- * separate microservice, just a self-check reading loan-service's own sweep_run table. See
- * ARCHITECTURE.md "Why no dedicated confirmation/alerting microservice?". Field-injected -
- * see AbstractSweepJob for why (Quartz owns instantiation for this class too).
+ * separate microservice, just a self-check reading loan-service's own sweep_run table for a
+ * run that started but never completed. Field-injected - see AbstractSweepJob for why (Quartz
+ * owns instantiation for this class too).
  */
 @DisallowConcurrentExecution
 public class SweepHealthCheckJob implements Job {

@@ -19,11 +19,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 
 /**
- * Shared retry/confirmation scaffolding for every sweep job - see ARCHITECTURE.md "Sweep Job
- * Retry, Idempotency, and Confirmation". Each sweep_run row is the "confirmation" that a run
- * happened; SweepHealthCheckJob reads this table separately to detect a run that never
- * completed. A failed attempt is retried after a fixed delay, up to a configured maximum,
- * by scheduling a one-off trigger for the same job with an incremented attempt number.
+ * Shared retry/confirmation scaffolding for every sweep job. Each sweep_run row is the
+ * "confirmation" that a run happened; SweepHealthCheckJob reads this table separately to
+ * detect a run that never completed. A failed attempt is retried after a fixed delay, up to a
+ * configured maximum, by scheduling a one-off trigger for the same job with an incremented
+ * attempt number.
  *
  * <p>Uses field injection rather than this project's usual constructor injection: Quartz
  * instantiates Job classes itself via a no-arg constructor before Spring gets a chance to

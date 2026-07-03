@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Applies loan lifecycle events to a customer's credit profile. Credit-profile updates ride
  * the same loan.events stream notification-service consumes, rather than a synchronous call
- * from loan-service - see ARCHITECTURE.md "Why event-driven credit-profile updates".
+ * from loan-service, so a customer-service outage never blocks a disbursement or repayment.
  */
 @Service
 public class CreditProfileEventHandler {

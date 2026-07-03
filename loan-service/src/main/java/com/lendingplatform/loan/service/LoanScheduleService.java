@@ -10,9 +10,9 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 
 /**
- * Computes maturity dates and installment schedules. See ARCHITECTURE.md "Installment
- * Schedule" - the last installment absorbs both the date remainder and the money-rounding
- * remainder, so FLEXIBLE tenure never needs to be restricted from combining with INSTALLMENT.
+ * Computes maturity dates and installment schedules. The last installment absorbs both the
+ * date remainder and the money-rounding remainder, so FLEXIBLE tenure never needs to be
+ * restricted from combining with INSTALLMENT.
  */
 @Service
 public class LoanScheduleService {

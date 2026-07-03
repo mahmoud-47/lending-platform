@@ -1,5 +1,5 @@
--- Standard Quartz JDBC job store schema for PostgreSQL, so sweep job schedules survive
--- restarts (see ARCHITECTURE.md "Why Quartz over @Scheduled").
+-- Standard Quartz JDBC job store schema for PostgreSQL, so sweep job schedules survive restarts
+-- (a plain @Scheduled method would lose its state and any in-flight retry on every deploy).
 
 CREATE TABLE QRTZ_JOB_DETAILS (
     SCHED_NAME VARCHAR(120) NOT NULL,

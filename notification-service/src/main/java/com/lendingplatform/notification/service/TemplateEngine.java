@@ -5,7 +5,7 @@ import org.apache.commons.text.StringSubstitutor;
 import org.springframework.stereotype.Component;
 
 /**
- * Renders {{variable}} placeholders - see ARCHITECTURE.md "Notification System".
+ * Renders {{variable}} placeholders in a notification template body/subject.
  */
 @Component
 public class TemplateEngine {

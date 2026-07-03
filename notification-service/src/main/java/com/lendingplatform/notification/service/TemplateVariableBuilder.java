@@ -9,8 +9,7 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 
 /**
- * Builds the {{variable}} substitution map from an incoming loan event - see
- * ARCHITECTURE.md "Template Variables".
+ * Builds the {{variable}} substitution map from an incoming loan event.
  */
 @Component
 public class TemplateVariableBuilder {

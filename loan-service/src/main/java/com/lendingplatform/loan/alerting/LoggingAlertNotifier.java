@@ -5,9 +5,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Mocked implementation - logs the alert as structured JSON instead of paging anyone. See
- * ARCHITECTURE.md "Resilience & Reliability": a production deployment would pair this with an
- * external, independently-running heartbeat check instead of (or in addition to) this.
+ * Mocked implementation - logs the alert instead of paging anyone. A production deployment
+ * would pair this with an external, independently-running heartbeat check instead of (or in
+ * addition to) this, since a total loan-service outage would mean nothing here ever runs.
  */
 @Component
 public class LoggingAlertNotifier implements AlertNotifier {

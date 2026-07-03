@@ -31,8 +31,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Runs nightly at 01:00. Transitions newly-overdue OPEN loans to OVERDUE, and charges daily/
- * late fees on both newly- and already-overdue loans. See ARCHITECTURE.md "Sweep Jobs" and
- * "Fee Calculation Logic". Field-injected - see AbstractSweepJob for why.
+ * late fees on both newly- and already-overdue loans. Field-injected - see AbstractSweepJob
+ * for why.
  */
 @DisallowConcurrentExecution
 @PersistJobDataAfterExecution

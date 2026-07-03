@@ -9,8 +9,8 @@ import java.time.temporal.ChronoUnit;
 import org.springframework.stereotype.Service;
 
 /**
- * Implements the fee formulas documented in ARCHITECTURE.md "Fee Calculation Logic". All
- * results are rounded HALF_UP to 4 decimal places, matching the NUMERIC(19,4) columns.
+ * Implements the service/daily/late fee formulas. All results are rounded HALF_UP to 4 decimal
+ * places, matching the NUMERIC(19,4) columns.
  */
 @Service
 public class FeeCalculationService {

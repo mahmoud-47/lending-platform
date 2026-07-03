@@ -18,10 +18,10 @@ import org.springframework.cloud.gateway.filter.GlobalFilter;
 import reactor.core.publisher.Mono;
 
 /**
- * Validates every request's JWT locally (no call to auth-service - see ARCHITECTURE.md "JWT
- * and the Gateway") and forwards the caller's identity as X-User-Id/X-User-Role/X-Customer-Id
- * headers, stripping the original Authorization header. Downstream services trust these
- * headers because nothing except this gateway can reach them.
+ * Validates every request's JWT locally (no call to auth-service) and forwards the caller's
+ * identity as X-User-Id/X-User-Role/X-Customer-Id headers, stripping the original Authorization
+ * header. Downstream services trust these headers because nothing except this gateway can
+ * reach them.
  */
 @Component
 public class JwtAuthenticationGlobalFilter implements GlobalFilter, Ordered {

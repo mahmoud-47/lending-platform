@@ -14,9 +14,8 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * A row here is the "confirmation" that a sweep job ran - see ARCHITECTURE.md
- * "Resilience & Reliability". SweepHealthCheckJob reads this table to detect a job that
- * never completed.
+ * A row here is the "confirmation" that a sweep job ran. SweepHealthCheckJob reads this table
+ * to detect a job that never completed.
  */
 @Entity
 @Table(name = "sweep_run")

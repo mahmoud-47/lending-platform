@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Validates JWTs issued by auth-service using the shared HS256 secret. The gateway never
- * issues tokens, only verifies them - see ARCHITECTURE.md "JWT and the Gateway".
+ * issues tokens, only verifies them locally so there's no per-request call back to auth-service.
  */
 @Component
 public class JwtTokenValidator {
