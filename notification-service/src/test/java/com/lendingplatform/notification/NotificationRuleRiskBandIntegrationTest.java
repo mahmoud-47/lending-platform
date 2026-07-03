@@ -99,6 +99,7 @@ class NotificationRuleRiskBandIntegrationTest {
                 new NotificationRuleRequest(NotificationEventType.LOAN_WRITTEN_OFF, NotificationChannel.EMAIL, null, RiskBand.HIGH);
 
         String responseJson = mockMvc.perform(post("/api/v1/notification-rules")
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
@@ -141,6 +142,7 @@ class NotificationRuleRiskBandIntegrationTest {
         NotificationRuleRequest anyBandRuleRequest =
                 new NotificationRuleRequest(NotificationEventType.LOAN_CREATED, NotificationChannel.PUSH, null, null);
         String anyBandJson = mockMvc.perform(post("/api/v1/notification-rules")
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(anyBandRuleRequest)))
                 .andExpect(status().isCreated())
@@ -154,6 +156,7 @@ class NotificationRuleRiskBandIntegrationTest {
         NotificationRuleRequest highOnlyRuleRequest = new NotificationRuleRequest(
                 NotificationEventType.LOAN_CREATED, NotificationChannel.PUSH, null, RiskBand.HIGH);
         mockMvc.perform(post("/api/v1/notification-rules")
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(highOnlyRuleRequest)))
                 .andExpect(status().isCreated());

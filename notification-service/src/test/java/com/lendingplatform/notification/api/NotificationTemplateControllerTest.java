@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -63,10 +64,12 @@ class NotificationTemplateControllerTest {
         when(notificationTemplateService.create(any(NotificationTemplateRequest.class))).thenReturn(expected);
 
         mockMvc.perform(post("/api/v1/notification-templates")
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(header().string("Location", org.hamcrest.Matchers.endsWith("/api/v1/notification-templates/" + id)))
                 .andExpect(jsonPath("$.id", is(id.toString())))
                 .andExpect(jsonPath("$.eventType", is("LOAN_CREATED")))
                 .andExpect(jsonPath("$.channel", is("EMAIL")))
@@ -81,6 +84,7 @@ class NotificationTemplateControllerTest {
                 new NotificationTemplateRequest(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, "Subject", " ");
 
         mockMvc.perform(post("/api/v1/notification-templates")
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(invalid)))
                 .andExpect(status().isBadRequest())
@@ -88,6 +92,32 @@ class NotificationTemplateControllerTest {
                 .andExpect(jsonPath("$.error", is("Bad Request")))
                 .andExpect(jsonPath("$.message").exists())
                 .andExpect(jsonPath("$.path", is("/api/v1/notification-templates")));
+
+        verify(notificationTemplateService, never()).create(any());
+    }
+
+    @Test
+    void create_returnsForbiddenWhenRoleIsNotAdmin() throws Exception {
+        NotificationTemplateRequest request = validRequest();
+
+        mockMvc.perform(post("/api/v1/notification-templates")
+                        .header("X-User-Role", "CUSTOMER")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status", is(403)));
+
+        verify(notificationTemplateService, never()).create(any());
+    }
+
+    @Test
+    void create_returnsBadRequestWhenRoleHeaderIsMissing() throws Exception {
+        NotificationTemplateRequest request = validRequest();
+
+        mockMvc.perform(post("/api/v1/notification-templates")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
 
         verify(notificationTemplateService, never()).create(any());
     }
@@ -129,10 +159,33 @@ class NotificationTemplateControllerTest {
     void deactivate_returnsNoContentAndDelegatesToService() throws Exception {
         UUID id = UUID.randomUUID();
 
-        mockMvc.perform(delete("/api/v1/notification-templates/{id}", id))
+        mockMvc.perform(delete("/api/v1/notification-templates/{id}", id)
+                        .header("X-User-Role", "ADMIN"))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
         verify(notificationTemplateService).deactivate(eq(id));
+    }
+
+    @Test
+    void deactivate_returnsForbiddenWhenRoleIsNotAdmin() throws Exception {
+        UUID id = UUID.randomUUID();
+
+        mockMvc.perform(delete("/api/v1/notification-templates/{id}", id)
+                        .header("X-User-Role", "CUSTOMER"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status", is(403)));
+
+        verify(notificationTemplateService, never()).deactivate(any());
+    }
+
+    @Test
+    void deactivate_returnsBadRequestWhenRoleHeaderIsMissing() throws Exception {
+        UUID id = UUID.randomUUID();
+
+        mockMvc.perform(delete("/api/v1/notification-templates/{id}", id))
+                .andExpect(status().isBadRequest());
+
+        verify(notificationTemplateService, never()).deactivate(any());
     }
 }
