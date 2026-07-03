@@ -2,28 +2,88 @@ package com.lendingplatform.gateway.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.Map;
+import java.time.OffsetDateTime;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.reactive.WebFluxTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.reactive.server.WebTestClient;
 
+@WebFluxTest(FallbackController.class)
 class FallbackControllerTest {
 
-    private final FallbackController controller = new FallbackController();
+    @Autowired
+    private WebTestClient webTestClient;
 
     @Test
-    void fallbackReturnsServiceUnavailableWithExpectedBody() {
-        ResponseEntity<Map<String, Object>> response = controller.fallback().block();
+    void fallbackGetReturnsServiceUnavailableWithExpectedBody() {
+        webTestClient
+                .get()
+                .uri("/fallback")
+                .exchange()
+                .expectStatus()
+                .isEqualTo(503)
+                .expectHeader()
+                .contentType(MediaType.APPLICATION_JSON)
+                .expectBody()
+                .jsonPath("$.status")
+                .isEqualTo(503)
+                .jsonPath("$.error")
+                .isEqualTo("Service Unavailable")
+                .jsonPath("$.message")
+                .isEqualTo("the requested service is temporarily unavailable, please retry shortly")
+                .jsonPath("$.timestamp")
+                .value(timestamp -> assertThat(OffsetDateTime.parse((String) timestamp)).isNotNull());
+    }
 
-        assertThat(response).isNotNull();
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-
-        Map<String, Object> body = response.getBody();
-        assertThat(body).isNotNull();
-        assertThat(body.get("status")).isEqualTo(503);
-        assertThat(body.get("error")).isEqualTo("Service Unavailable");
-        assertThat(body.get("message"))
+    @Test
+    void fallbackPostReturnsServiceUnavailableRegardlessOfMethod() {
+        webTestClient
+                .post()
+                .uri("/fallback")
+                .exchange()
+                .expectStatus()
+                .isEqualTo(503)
+                .expectBody()
+                .jsonPath("$.status")
+                .isEqualTo(503)
+                .jsonPath("$.error")
+                .isEqualTo("Service Unavailable")
+                .jsonPath("$.message")
                 .isEqualTo("the requested service is temporarily unavailable, please retry shortly");
-        assertThat(body.get("timestamp")).isNotNull();
+    }
+
+    @Test
+    void fallbackPutReturnsServiceUnavailableRegardlessOfMethod() {
+        webTestClient
+                .put()
+                .uri("/fallback")
+                .exchange()
+                .expectStatus()
+                .isEqualTo(503)
+                .expectBody()
+                .jsonPath("$.status")
+                .isEqualTo(503)
+                .jsonPath("$.error")
+                .isEqualTo("Service Unavailable")
+                .jsonPath("$.message")
+                .isEqualTo("the requested service is temporarily unavailable, please retry shortly");
+    }
+
+    @Test
+    void fallbackDeleteReturnsServiceUnavailableRegardlessOfMethod() {
+        webTestClient
+                .delete()
+                .uri("/fallback")
+                .exchange()
+                .expectStatus()
+                .isEqualTo(503)
+                .expectBody()
+                .jsonPath("$.status")
+                .isEqualTo(503)
+                .jsonPath("$.error")
+                .isEqualTo("Service Unavailable")
+                .jsonPath("$.message")
+                .isEqualTo("the requested service is temporarily unavailable, please retry shortly");
     }
 }
