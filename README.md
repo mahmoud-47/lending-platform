@@ -317,7 +317,7 @@ behind each):
 
 ### System Diagram
 
-<!-- TODO: architecture diagram image goes here -->
+![Architecture diagram](archi.png)
 
 ### Observability
 
@@ -377,8 +377,6 @@ discovered:
 - **Authorization is role-based, not resource-ownership-based**, and a handful of core operations
   (loan disburse/repayment/cancel) are intentionally left ungated. See the authorization paragraph
   under [Services and Communication](#services-and-communication) for the exact scope and why.
-- **The system diagram is a placeholder.** See [System Diagram](#system-diagram); no generated
-  image is included.
 
 ### Test Coverage
 
