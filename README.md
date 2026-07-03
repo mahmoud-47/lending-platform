@@ -109,7 +109,7 @@ startup, so the platform is explorable immediately without any manual setup:
 mvn test
 ```
 
-Runs the full test suite across all seven modules (294 tests). **Docker must be running**: a
+Runs the full test suite across all seven modules (351 tests). **Docker must be running**: a
 handful of these are real integration tests that start Testcontainers-managed Postgres and
 RabbitMQ containers, so `mvn test` will fail on those classes if the Docker daemon isn't
 reachable. Three kinds of tests make up the suite:
@@ -120,15 +120,15 @@ reachable. Three kinds of tests make up the suite:
   consolidated billing, the loan state machine) is tested directly with no dependencies at all.
 - **`@WebMvcTest`/`@WebFluxTest` controller tests**: real Spring MVC/WebFlux dispatch through
   `MockMvc`/`WebTestClient` with a mocked service layer, exercising request mapping, Bean
-  Validation, JSON (de)serialization, and `GlobalExceptionHandler` wiring end to end, one per
-  controller across all seven modules.
+  Validation, JSON (de)serialization, `GlobalExceptionHandler` wiring, and the `RoleGuard`
+  authorization check end to end, one per controller across all seven modules.
 - **Testcontainers integration tests** (auth-service, product-service, customer-service,
   loan-service, notification-service): `@SpringBootTest` against a real Postgres (and, where a
   module has a `@RabbitListener`, a real RabbitMQ) container, proving persistence-level behavior
   no mock can, e.g. the self-registration role restriction, the customer idempotency dedupe
-  table (including a genuine concurrent-request race), consolidated billing day-clamping
-  surviving a real Hibernate round-trip, and the sweep job's transaction-rollback-on-failure
-  semantics.
+  table and loan-service's optimistic-locking conflict (both including a genuine concurrent-request
+  race across real threads), consolidated billing day-clamping surviving a real Hibernate
+  round-trip, and the sweep job's transaction-rollback-on-failure semantics.
 
 Coverage numbers are in [Test Coverage](#test-coverage) below.
 
@@ -253,6 +253,21 @@ Seven independently deployable services, each owning its own database:
 service is internal-only; the gateway is the sole point where JWTs are validated, so nothing
 else can reach a service to forge an identity header.
 
+**Authorization** is role-based and enforced downstream, not just at the gateway: each business
+service reads the `X-User-Role` header the gateway forwards and rejects a non-`ADMIN` caller
+with 403 on operations that are clearly staff/operational actions rather than customer
+self-service: product create/update/deactivate, customer status/loan-limit changes, notification
+rule/template create/disable/deactivate, and manually triggering a sweep job. A missing
+`X-User-Role` header (i.e. a request that somehow bypassed the gateway) gets 400, not 403 or a
+silent pass. Deliberately left ungated: `auth`'s register/login/complete-profile (self-service by
+definition), all read (`GET`) endpoints, customer self-creation via the registration flow, and
+loan-service's core lifecycle operations (disburse/repayment/cancel) - the take-home spec doesn't
+clearly establish whether those are customer-initiated or admin-mediated, so gating them one way
+risked breaking an intended flow with no clearer signal to go on. This is coarse-grained
+role-based access control, not resource-ownership checking: an authenticated `CUSTOMER` can still
+fetch any customer's or loan's record by ID, not only their own - a real system would add an
+ownership check on top of the role check, which is out of scope here.
+
 Services talk to each other two ways:
 - **Synchronous (OpenFeign, Eureka-resolved, Resilience4j circuit breakers):** loan-service
   reads product/customer data before disbursing a loan; auth-service calls customer-service
@@ -282,7 +297,20 @@ behind each):
   transaction so a real race between two concurrent requests carrying the same key is caught and
   resolved (the loser rolls back and returns the winner's customer) instead of surfacing a raw
   500, and so a race on email/phone/national ID past the pre-checks surfaces as the same 409 the
-  pre-checks themselves return rather than a raw constraint-violation error.
+  pre-checks themselves return rather than a raw constraint-violation error. The same pattern
+  fixes an identical race on a duplicate repayment reference in loan-service.
+- **Optimistic locking** (`@Version`) protects `Loan` and `Customer` from a lost update when two
+  writers touch the same row concurrently (e.g. a live repayment landing at the same moment as
+  the nightly sweep job charging a fee on that loan) - the loser gets a clean 409, not a silently
+  overwritten column.
+- **Product fee configuration** covers timing and accrual, not just amount: a SERVICE_FEE can be
+  charged `AT_DISBURSEMENT` (the default) or `POST_DISBURSEMENT` after a configurable number of
+  days (charged by a dedicated nightly sweep job once the trigger date passes); a DAILY_FEE can
+  have a grace period before it starts accruing and a cap on the total it can accumulate per loan.
+- **Notification rules honor `delayMinutes`/`retryCount`**: a rule with a delay schedules its
+  dispatch for later instead of sending immediately; a rule with `retryCount > 1` retries a failed
+  dispatch that many times (short fixed pause between attempts) before marking the notification
+  FAILED.
 - **JWT** is HS256, validated once at the gateway (never re-validated downstream); downstream
   services trust `X-User-Id` / `X-User-Role` / `X-Customer-Id` headers because they're
   unreachable except through the gateway.
@@ -339,18 +367,16 @@ discovered:
   segment or per-customer preference model.** A rule can restrict itself to a product and/or a
   risk band, but there is no concept of an arbitrary customer segment, and no per-customer record
   of which channel a given customer prefers to be reached on.
-- **Product fee timing and accrual conditions are fixed policy, not configurable per product.**
-  The service fee is always charged at disbursement (`LoanServiceImpl.disburse`); the daily fee
-  always accrues once per calendar day while a loan is overdue, gated only by the sweep job's
-  idempotency check (`LoanFeeRecordRepository.existsByLoanIdAndFeeTypeAndChargedFor`). Neither
-  behavior is a field on `ProductFee`, so a product cannot choose a different timing or accrual
-  rule without a code change.
-- **Exception handling and JWT-claim header parsing are duplicated across services rather than
-  extracted into a shared library.** Each of the five business services has its own
-  near-identical `GlobalExceptionHandler`, and the gateway's forwarded-header contract
+- **Exception handling, JWT-claim header parsing, and the RBAC role check are duplicated across
+  services rather than extracted into a shared library.** Each of the five business services has
+  its own near-identical `GlobalExceptionHandler` and its own copy of `RoleGuard`/
+  `ForbiddenException`, and the gateway's forwarded-header contract
   (`X-User-Id`/`X-User-Role`/`X-Customer-Id`) is read independently wherever a service needs it.
   This keeps every service independently buildable and deployable with no shared artifact between
   them, at the cost of the same handful of classes being copied five times.
+- **Authorization is role-based, not resource-ownership-based**, and a handful of core operations
+  (loan disburse/repayment/cancel) are intentionally left ungated. See the authorization paragraph
+  under [Services and Communication](#services-and-communication) for the exact scope and why.
 - **The system diagram is a placeholder.** See [System Diagram](#system-diagram); no generated
   image is included.
 
