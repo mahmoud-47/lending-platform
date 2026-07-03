@@ -103,13 +103,27 @@ startup, so the platform is explorable immediately without any manual setup:
 mvn test
 ```
 
-Runs the full unit test suite across all seven modules (224 tests) — no Docker or database
-required, since every test is a plain unit test built on JUnit 5, Mockito, and AssertJ (no
-Spring context, no MockMvc, no Testcontainers anywhere in the suite). Business logic that talks
-to a repository, Feign client, or messaging component is tested with mocked collaborators; pure
-calculation logic (fee formulas, installment scheduling, credit scoring, consolidated billing,
-the loan state machine) is tested directly with no dependencies at all. Coverage numbers are in
-[Test Coverage](#test-coverage) below.
+Runs the full test suite across all seven modules (294 tests). **Docker must be running** — a
+handful of these are real integration tests that start Testcontainers-managed Postgres and
+RabbitMQ containers, so `mvn test` will fail on those classes if the Docker daemon isn't
+reachable. Three kinds of tests make up the suite:
+
+- **Unit tests** (the majority): JUnit 5, Mockito, and AssertJ, no Spring context. Business logic
+  that talks to a repository, Feign client, or messaging component is tested with mocked
+  collaborators; pure calculation logic (fee formulas, installment scheduling, credit scoring,
+  consolidated billing, the loan state machine) is tested directly with no dependencies at all.
+- **`@WebMvcTest`/`@WebFluxTest` controller tests**: real Spring MVC/WebFlux dispatch through
+  `MockMvc`/`WebTestClient` with a mocked service layer, exercising request mapping, Bean
+  Validation, JSON (de)serialization, and `GlobalExceptionHandler` wiring end to end — one per
+  controller across all seven modules.
+- **Testcontainers integration tests** (auth-service, product-service, customer-service,
+  loan-service, notification-service): `@SpringBootTest` against a real Postgres (and, where a
+  module has a `@RabbitListener`, a real RabbitMQ) container, proving persistence-level behavior
+  no mock can — e.g. the self-registration role restriction, the customer idempotency dedupe
+  table, consolidated billing day-clamping surviving a real Hibernate round-trip, and the sweep
+  job's transaction-rollback-on-failure semantics.
+
+Coverage numbers are in [Test Coverage](#test-coverage) below.
 
 ## API Documentation
 
@@ -209,7 +223,7 @@ curl -s -X POST http://localhost:8080/auth/me/complete-profile \
 | Metrics | Micrometer + Prometheus | via Boot |
 | Distributed Tracing | Micrometer Tracing (OTel) + Zipkin | via Boot |
 | Structured Logging | logstash-logback-encoder | 7.4 |
-| Unit Testing | JUnit 5 + Mockito | via Boot |
+| Testing | JUnit 5, Mockito, MockMvc/WebTestClient, Testcontainers | via Boot |
 | Coverage | JaCoCo | 0.8.12 |
 | Build | Maven (multi-module) | 3.9.x |
 | Containerisation | Docker + Docker Compose | — |
