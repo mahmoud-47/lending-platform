@@ -10,16 +10,20 @@ import com.lendingplatform.notification.messaging.LoanEventMessage;
 import com.lendingplatform.notification.repository.NotificationLogRepository;
 import com.lendingplatform.notification.repository.NotificationRuleRepository;
 import com.lendingplatform.notification.repository.NotificationTemplateRepository;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 
 @Service
 public class NotificationServiceImpl implements NotificationService {
 
     private static final Logger log = LoggerFactory.getLogger(NotificationServiceImpl.class);
+    private static final long RETRY_PAUSE_MILLIS = 200;
 
     private final NotificationRuleRepository notificationRuleRepository;
     private final NotificationTemplateRepository notificationTemplateRepository;
@@ -27,6 +31,7 @@ public class NotificationServiceImpl implements NotificationService {
     private final TemplateEngine templateEngine;
     private final TemplateVariableBuilder templateVariableBuilder;
     private final ChannelDispatcherRegistry channelDispatcherRegistry;
+    private final TaskScheduler taskScheduler;
 
     public NotificationServiceImpl(
             NotificationRuleRepository notificationRuleRepository,
@@ -34,13 +39,15 @@ public class NotificationServiceImpl implements NotificationService {
             NotificationLogRepository notificationLogRepository,
             TemplateEngine templateEngine,
             TemplateVariableBuilder templateVariableBuilder,
-            ChannelDispatcherRegistry channelDispatcherRegistry) {
+            ChannelDispatcherRegistry channelDispatcherRegistry,
+            TaskScheduler taskScheduler) {
         this.notificationRuleRepository = notificationRuleRepository;
         this.notificationTemplateRepository = notificationTemplateRepository;
         this.notificationLogRepository = notificationLogRepository;
         this.templateEngine = templateEngine;
         this.templateVariableBuilder = templateVariableBuilder;
         this.channelDispatcherRegistry = channelDispatcherRegistry;
+        this.taskScheduler = taskScheduler;
     }
 
     @Override
@@ -77,13 +84,57 @@ public class NotificationServiceImpl implements NotificationService {
                 new NotificationLog(event.loanId(), event.customerId(), eventType, rule.getChannel(), recipient, subject, body);
         notificationLogRepository.save(notificationLog);
 
-        try {
-            channelDispatcherRegistry.get(rule.getChannel()).dispatch(notificationLog);
-            notificationLog.markSent();
-        } catch (Exception ex) {
-            log.error("Failed to dispatch {} notification for loan {}: {}", rule.getChannel(), event.loanId(), ex.getMessage(), ex);
-            notificationLog.markFailed(ex.getMessage());
+        NotificationChannel channel = rule.getChannel();
+        int retryCount = rule.getRetryCount();
+        if (rule.getDelayMinutes() <= 0) {
+            dispatchNow(channel, notificationLog, retryCount);
+        } else {
+            taskScheduler.schedule(
+                    () -> dispatchNow(channel, notificationLog, retryCount),
+                    Instant.now().plus(rule.getDelayMinutes(), ChronoUnit.MINUTES));
         }
+    }
+
+    private void dispatchNow(NotificationChannel channel, NotificationLog notificationLog, int retryCount) {
+        int totalAttempts = Math.max(retryCount, 1);
+        Exception lastException = null;
+
+        for (int attempt = 1; attempt <= totalAttempts; attempt++) {
+            try {
+                channelDispatcherRegistry.get(channel).dispatch(notificationLog);
+                notificationLog.markSent();
+                notificationLogRepository.save(notificationLog);
+                return;
+            } catch (Exception ex) {
+                lastException = ex;
+                if (attempt < totalAttempts) {
+                    log.warn(
+                            "Attempt {}/{} to dispatch {} notification failed for loan {}: {}",
+                            attempt,
+                            totalAttempts,
+                            channel,
+                            notificationLog.getLoanId(),
+                            ex.getMessage(),
+                            ex);
+                    try {
+                        Thread.sleep(RETRY_PAUSE_MILLIS);
+                    } catch (InterruptedException interruptedException) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+        }
+
+        String failureMessage = lastException != null ? lastException.getMessage() : "dispatch failed";
+        log.error(
+                "Failed to dispatch {} notification for loan {} after {} attempt(s): {}",
+                channel,
+                notificationLog.getLoanId(),
+                totalAttempts,
+                failureMessage,
+                lastException);
+        notificationLog.markFailed(failureMessage);
         notificationLogRepository.save(notificationLog);
     }
 

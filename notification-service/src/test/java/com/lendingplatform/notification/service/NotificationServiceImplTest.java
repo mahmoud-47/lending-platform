@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -33,6 +34,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.scheduling.TaskScheduler;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationServiceImplTest {
@@ -52,6 +54,9 @@ class NotificationServiceImplTest {
     @Mock
     private NotificationChannelDispatcher dispatcher;
 
+    @Mock
+    private TaskScheduler taskScheduler;
+
     private NotificationServiceImpl service;
 
     @BeforeEach
@@ -62,7 +67,8 @@ class NotificationServiceImplTest {
                 notificationLogRepository,
                 new TemplateEngine(),
                 new TemplateVariableBuilder(),
-                channelDispatcherRegistry);
+                channelDispatcherRegistry,
+                taskScheduler);
     }
 
     private LoanEventMessage createdEvent(UUID productId) {
@@ -200,5 +206,99 @@ class NotificationServiceImplTest {
         verify(notificationLogRepository, org.mockito.Mockito.atLeastOnce()).save(captor.capture());
         assertThat(captor.getValue().getStatus()).isEqualTo(NotificationStatus.FAILED);
         assertThat(captor.getValue().getFailureReason()).isEqualTo("smtp down");
+    }
+
+    @Test
+    void processRule_delayMinutesZero_dispatchesImmediately() throws Exception {
+        UUID productId = UUID.randomUUID();
+        LoanEventMessage event = createdEvent(productId);
+        NotificationRule rule = new NotificationRule(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, null);
+        rule.setDelayMinutes(0);
+        NotificationTemplate template = new NotificationTemplate(
+                NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, "Loan created",
+                "Dear {{customerName}}, your loan {{loanRef}} is ready.");
+
+        when(notificationRuleRepository.findByEventTypeAndEnabledTrue(NotificationEventType.LOAN_CREATED)).thenReturn(List.of(rule));
+        when(notificationTemplateRepository.findByEventTypeAndChannelAndActiveTrue(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL))
+                .thenReturn(Optional.of(template));
+        when(channelDispatcherRegistry.get(NotificationChannel.EMAIL)).thenReturn(dispatcher);
+
+        service.processEvent(event);
+
+        verify(dispatcher, times(1)).dispatch(any());
+        verify(taskScheduler, never()).schedule(any(Runnable.class), any(Instant.class));
+        ArgumentCaptor<NotificationLog> captor = ArgumentCaptor.forClass(NotificationLog.class);
+        verify(notificationLogRepository, org.mockito.Mockito.atLeastOnce()).save(captor.capture());
+        assertThat(captor.getValue().getStatus()).isEqualTo(NotificationStatus.SENT);
+    }
+
+    @Test
+    void processRule_delayMinutesPositive_schedulesRatherThanDispatchingImmediately() throws Exception {
+        UUID productId = UUID.randomUUID();
+        LoanEventMessage event = createdEvent(productId);
+        NotificationRule rule = new NotificationRule(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, null);
+        rule.setDelayMinutes(5);
+        NotificationTemplate template = new NotificationTemplate(
+                NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, "Loan created",
+                "Dear {{customerName}}, your loan {{loanRef}} is ready.");
+
+        when(notificationRuleRepository.findByEventTypeAndEnabledTrue(NotificationEventType.LOAN_CREATED)).thenReturn(List.of(rule));
+        when(notificationTemplateRepository.findByEventTypeAndChannelAndActiveTrue(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL))
+                .thenReturn(Optional.of(template));
+
+        service.processEvent(event);
+
+        verify(taskScheduler).schedule(any(Runnable.class), any(Instant.class));
+        verify(dispatcher, never()).dispatch(any());
+        verify(channelDispatcherRegistry, never()).get(any());
+    }
+
+    @Test
+    void processRule_dispatchFailsThenSucceedsWithinRetryCount_marksSentAfterRetrying() throws Exception {
+        UUID productId = UUID.randomUUID();
+        LoanEventMessage event = createdEvent(productId);
+        NotificationRule rule = new NotificationRule(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, null);
+        rule.setRetryCount(2);
+        NotificationTemplate template = new NotificationTemplate(
+                NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, "Loan created",
+                "Dear {{customerName}}, your loan {{loanRef}} is ready.");
+
+        when(notificationRuleRepository.findByEventTypeAndEnabledTrue(NotificationEventType.LOAN_CREATED)).thenReturn(List.of(rule));
+        when(notificationTemplateRepository.findByEventTypeAndChannelAndActiveTrue(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL))
+                .thenReturn(Optional.of(template));
+        when(channelDispatcherRegistry.get(NotificationChannel.EMAIL)).thenReturn(dispatcher);
+        doThrow(new RuntimeException("transient failure")).doNothing().when(dispatcher).dispatch(any());
+
+        service.processEvent(event);
+
+        verify(dispatcher, times(2)).dispatch(any());
+        ArgumentCaptor<NotificationLog> captor = ArgumentCaptor.forClass(NotificationLog.class);
+        verify(notificationLogRepository, org.mockito.Mockito.atLeastOnce()).save(captor.capture());
+        assertThat(captor.getValue().getStatus()).isEqualTo(NotificationStatus.SENT);
+    }
+
+    @Test
+    void processRule_dispatchFailsForAllAttempts_marksFailedAfterExhaustingRetryCount() throws Exception {
+        UUID productId = UUID.randomUUID();
+        LoanEventMessage event = createdEvent(productId);
+        NotificationRule rule = new NotificationRule(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, null);
+        rule.setRetryCount(2);
+        NotificationTemplate template = new NotificationTemplate(
+                NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL, "Loan created",
+                "Dear {{customerName}}, your loan {{loanRef}} is ready.");
+
+        when(notificationRuleRepository.findByEventTypeAndEnabledTrue(NotificationEventType.LOAN_CREATED)).thenReturn(List.of(rule));
+        when(notificationTemplateRepository.findByEventTypeAndChannelAndActiveTrue(NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL))
+                .thenReturn(Optional.of(template));
+        when(channelDispatcherRegistry.get(NotificationChannel.EMAIL)).thenReturn(dispatcher);
+        doThrow(new RuntimeException("permanent failure")).when(dispatcher).dispatch(any());
+
+        service.processEvent(event);
+
+        verify(dispatcher, times(2)).dispatch(any());
+        ArgumentCaptor<NotificationLog> captor = ArgumentCaptor.forClass(NotificationLog.class);
+        verify(notificationLogRepository, org.mockito.Mockito.atLeastOnce()).save(captor.capture());
+        assertThat(captor.getValue().getStatus()).isEqualTo(NotificationStatus.FAILED);
+        assertThat(captor.getValue().getFailureReason()).isEqualTo("permanent failure");
     }
 }
