@@ -114,7 +114,16 @@ public class LoanProductServiceImpl implements LoanProductService {
 
     private List<ProductFee> toFees(List<ProductFeeRequest> requests) {
         return requests.stream()
-                .map(fee -> new ProductFee(fee.feeType(), fee.chargeMode(), fee.amount(), fee.rate(), fee.daysAfterDue()))
+                .map(fee -> new ProductFee(
+                        fee.feeType(),
+                        fee.chargeMode(),
+                        fee.amount(),
+                        fee.rate(),
+                        fee.daysAfterDue(),
+                        fee.serviceFeeTiming(),
+                        fee.daysAfterDisbursement(),
+                        fee.accrualGracePeriodDays(),
+                        fee.maxAccrualAmount()))
                 .toList();
     }
 }

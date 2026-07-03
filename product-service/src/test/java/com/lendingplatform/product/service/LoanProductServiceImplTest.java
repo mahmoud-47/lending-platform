@@ -67,7 +67,9 @@ class LoanProductServiceImplTest {
                 RepaymentStructure.LUMP_SUM,
                 null,
                 BillingCycleType.INDIVIDUAL,
-                List.of(new ProductFeeRequest(FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null)));
+                List.of(new ProductFeeRequest(
+                        FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null, null, null,
+                        null, null)));
     }
 
     @Test
@@ -99,7 +101,9 @@ class LoanProductServiceImplTest {
                 "Bad", null, BigDecimal.valueOf(6000), BigDecimal.valueOf(5000), TenureType.DAYS,
                 TenureStructure.FIXED, 30, null, null, RepaymentStructure.LUMP_SUM, null,
                 BillingCycleType.INDIVIDUAL,
-                List.of(new ProductFeeRequest(FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null)));
+                List.of(new ProductFeeRequest(
+                        FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null, null, null,
+                        null, null)));
 
         assertThatThrownBy(() -> service.create(invalid)).isInstanceOf(BusinessRuleException.class);
     }

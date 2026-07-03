@@ -45,7 +45,8 @@ class ProductValidatorTest {
     }
 
     private ProductFeeRequest serviceFee() {
-        return new ProductFeeRequest(FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null);
+        return new ProductFeeRequest(
+                FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null, null, null, null, null);
     }
 
     @Test
@@ -125,7 +126,8 @@ class ProductValidatorTest {
 
     @Test
     void rejectsFlatFeeWithoutAmount() {
-        ProductFeeRequest badFee = new ProductFeeRequest(FeeType.DAILY_FEE, ChargeMode.FLAT, null, null, null);
+        ProductFeeRequest badFee =
+                new ProductFeeRequest(FeeType.DAILY_FEE, ChargeMode.FLAT, null, null, null, null, null, null, null);
         LoanProductRequest request = baseRequest(
                 TenureStructure.FIXED, 30, null, null, RepaymentStructure.LUMP_SUM, null, List.of(serviceFee(), badFee));
 
@@ -135,7 +137,7 @@ class ProductValidatorTest {
     @Test
     void rejectsFlatFeeWithRateAlsoSet() {
         ProductFeeRequest badFee = new ProductFeeRequest(
-                FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.TEN, BigDecimal.ONE, null);
+                FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.TEN, BigDecimal.ONE, null, null, null, null, null);
         LoanProductRequest request = baseRequest(
                 TenureStructure.FIXED, 30, null, null, RepaymentStructure.LUMP_SUM, null, List.of(serviceFee(), badFee));
 
@@ -144,7 +146,8 @@ class ProductValidatorTest {
 
     @Test
     void rejectsPercentageFeeWithoutRate() {
-        ProductFeeRequest badFee = new ProductFeeRequest(FeeType.DAILY_FEE, ChargeMode.PERCENTAGE, null, null, null);
+        ProductFeeRequest badFee = new ProductFeeRequest(
+                FeeType.DAILY_FEE, ChargeMode.PERCENTAGE, null, null, null, null, null, null, null);
         LoanProductRequest request = baseRequest(
                 TenureStructure.FIXED, 30, null, null, RepaymentStructure.LUMP_SUM, null, List.of(serviceFee(), badFee));
 
@@ -153,7 +156,8 @@ class ProductValidatorTest {
 
     @Test
     void rejectsLateFeeWithoutGracePeriod() {
-        ProductFeeRequest badFee = new ProductFeeRequest(FeeType.LATE_FEE, ChargeMode.FLAT, BigDecimal.TEN, null, null);
+        ProductFeeRequest badFee = new ProductFeeRequest(
+                FeeType.LATE_FEE, ChargeMode.FLAT, BigDecimal.TEN, null, null, null, null, null, null);
         LoanProductRequest request = baseRequest(
                 TenureStructure.FIXED, 30, null, null, RepaymentStructure.LUMP_SUM, null, List.of(serviceFee(), badFee));
 
@@ -162,7 +166,8 @@ class ProductValidatorTest {
 
     @Test
     void rejectsGracePeriodOnNonLateFee() {
-        ProductFeeRequest badFee = new ProductFeeRequest(FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.TEN, null, 5);
+        ProductFeeRequest badFee = new ProductFeeRequest(
+                FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.TEN, null, 5, null, null, null, null);
         LoanProductRequest request = baseRequest(
                 TenureStructure.FIXED, 30, null, null, RepaymentStructure.LUMP_SUM, null, List.of(serviceFee(), badFee));
 
@@ -171,8 +176,10 @@ class ProductValidatorTest {
 
     @Test
     void acceptsFullyConfiguredThreeFeeProduct() {
-        ProductFeeRequest dailyFee = new ProductFeeRequest(FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.valueOf(5), null, null);
-        ProductFeeRequest lateFee = new ProductFeeRequest(FeeType.LATE_FEE, ChargeMode.FLAT, BigDecimal.valueOf(50), null, 5);
+        ProductFeeRequest dailyFee = new ProductFeeRequest(
+                FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.valueOf(5), null, null, null, null, null, null);
+        ProductFeeRequest lateFee = new ProductFeeRequest(
+                FeeType.LATE_FEE, ChargeMode.FLAT, BigDecimal.valueOf(50), null, 5, null, null, null, null);
         LoanProductRequest request = baseRequest(
                 TenureStructure.FIXED, 30, null, null, RepaymentStructure.LUMP_SUM, null,
                 List.of(serviceFee(), dailyFee, lateFee));

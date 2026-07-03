@@ -45,12 +45,46 @@ public class ProductFee {
     @Column(name = "days_after_due")
     private Integer daysAfterDue;
 
+    /** Only meaningful when {@code feeType == SERVICE_FEE}; null means AT_DISBURSEMENT. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "service_fee_timing")
+    private ServiceFeeTiming serviceFeeTiming;
+
+    /** Only meaningful when {@code serviceFeeTiming == POST_DISBURSEMENT}. */
+    @Column(name = "days_after_disbursement")
+    private Integer daysAfterDisbursement;
+
+    /** Only meaningful when {@code feeType == DAILY_FEE}; null/0 means accrual starts immediately. */
+    @Column(name = "accrual_grace_period_days")
+    private Integer accrualGracePeriodDays;
+
+    /** Only meaningful when {@code feeType == DAILY_FEE}; null means no cap. */
+    @Column(name = "max_accrual_amount")
+    private BigDecimal maxAccrualAmount;
+
     public ProductFee(FeeType feeType, ChargeMode chargeMode, BigDecimal amount, BigDecimal rate, Integer daysAfterDue) {
+        this(feeType, chargeMode, amount, rate, daysAfterDue, null, null, null, null);
+    }
+
+    public ProductFee(
+            FeeType feeType,
+            ChargeMode chargeMode,
+            BigDecimal amount,
+            BigDecimal rate,
+            Integer daysAfterDue,
+            ServiceFeeTiming serviceFeeTiming,
+            Integer daysAfterDisbursement,
+            Integer accrualGracePeriodDays,
+            BigDecimal maxAccrualAmount) {
         this.id = UUID.randomUUID();
         this.feeType = feeType;
         this.chargeMode = chargeMode;
         this.amount = amount;
         this.rate = rate;
         this.daysAfterDue = daysAfterDue;
+        this.serviceFeeTiming = serviceFeeTiming;
+        this.daysAfterDisbursement = daysAfterDisbursement;
+        this.accrualGracePeriodDays = accrualGracePeriodDays;
+        this.maxAccrualAmount = maxAccrualAmount;
     }
 }

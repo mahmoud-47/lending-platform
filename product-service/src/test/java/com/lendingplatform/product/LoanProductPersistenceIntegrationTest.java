@@ -94,13 +94,20 @@ class LoanProductPersistenceIntegrationTest {
                 null,
                 BillingCycleType.INDIVIDUAL,
                 List.of(
-                        new ProductFeeRequest(FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null),
-                        new ProductFeeRequest(FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.valueOf(5), null, null),
-                        new ProductFeeRequest(FeeType.LATE_FEE, ChargeMode.FLAT, BigDecimal.valueOf(50), null, 5)));
+                        new ProductFeeRequest(
+                                FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null, null,
+                                null, null, null),
+                        new ProductFeeRequest(
+                                FeeType.DAILY_FEE, ChargeMode.FLAT, BigDecimal.valueOf(5), null, null, null, null,
+                                null, null),
+                        new ProductFeeRequest(
+                                FeeType.LATE_FEE, ChargeMode.FLAT, BigDecimal.valueOf(50), null, 5, null, null, null,
+                                null)));
     }
 
     private LoanProductResponse create(LoanProductRequest request) throws Exception {
         String json = mockMvc.perform(post("/api/v1/products")
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
@@ -244,7 +251,7 @@ class LoanProductPersistenceIntegrationTest {
         String name = "DeactivatedProduct-" + UUID.randomUUID();
         LoanProductResponse created = create(validRequest(name));
 
-        mockMvc.perform(delete("/api/v1/products/{id}", created.id()))
+        mockMvc.perform(delete("/api/v1/products/{id}", created.id()).header("X-User-Role", "ADMIN"))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/api/v1/products").param("activeOnly", "true"))

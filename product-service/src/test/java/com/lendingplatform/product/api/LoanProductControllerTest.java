@@ -1,5 +1,6 @@
 package com.lendingplatform.product.api;
 
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -12,6 +13,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,7 +38,6 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -67,7 +68,9 @@ class LoanProductControllerTest {
                 RepaymentStructure.LUMP_SUM,
                 null,
                 BillingCycleType.INDIVIDUAL,
-                List.of(new ProductFeeRequest(FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null)));
+                List.of(new ProductFeeRequest(
+                        FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null, null, null,
+                        null, null)));
     }
 
     private LoanProductResponse response(UUID id) {
@@ -85,10 +88,12 @@ class LoanProductControllerTest {
         when(loanProductService.create(any(LoanProductRequest.class))).thenReturn(expected);
 
         mockMvc.perform(post("/api/v1/products")
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(header().string("Location", endsWith("/api/v1/products/" + id)))
                 .andExpect(jsonPath("$.id", is(id.toString())))
                 .andExpect(jsonPath("$.name", is("QuickLoan30D")))
                 .andExpect(jsonPath("$.active", is(true)));
@@ -111,9 +116,12 @@ class LoanProductControllerTest {
                 RepaymentStructure.LUMP_SUM,
                 null,
                 BillingCycleType.INDIVIDUAL,
-                List.of(new ProductFeeRequest(FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null)));
+                List.of(new ProductFeeRequest(
+                        FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null, null, null,
+                        null, null)));
 
         mockMvc.perform(post("/api/v1/products")
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(invalid)))
                 .andExpect(status().isBadRequest())
@@ -143,10 +151,95 @@ class LoanProductControllerTest {
                 List.of());
 
         mockMvc.perform(post("/api/v1/products")
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(invalid)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status", is(400)));
+
+        verify(loanProductService, never()).create(any());
+    }
+
+    @Test
+    void create_returnsBadRequestWhenFeeRateExceedsMax() throws Exception {
+        LoanProductRequest invalid = new LoanProductRequest(
+                "QuickLoan30D",
+                "desc",
+                BigDecimal.valueOf(500),
+                BigDecimal.valueOf(5000),
+                TenureType.DAYS,
+                TenureStructure.FIXED,
+                30,
+                null,
+                null,
+                RepaymentStructure.LUMP_SUM,
+                null,
+                BillingCycleType.INDIVIDUAL,
+                List.of(new ProductFeeRequest(
+                        FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(999999999), null, null,
+                        null, null, null)));
+
+        mockMvc.perform(post("/api/v1/products")
+                        .header("X-User-Role", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(invalid)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)));
+
+        verify(loanProductService, never()).create(any());
+    }
+
+    @Test
+    void create_returnsBadRequestWhenMaxAmountExceedsUpperBound() throws Exception {
+        LoanProductRequest invalid = new LoanProductRequest(
+                "QuickLoan30D",
+                "desc",
+                BigDecimal.valueOf(500),
+                BigDecimal.valueOf(999999999),
+                TenureType.DAYS,
+                TenureStructure.FIXED,
+                30,
+                null,
+                null,
+                RepaymentStructure.LUMP_SUM,
+                null,
+                BillingCycleType.INDIVIDUAL,
+                List.of(new ProductFeeRequest(
+                        FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null, null, null,
+                        null, null)));
+
+        mockMvc.perform(post("/api/v1/products")
+                        .header("X-User-Role", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(invalid)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)));
+
+        verify(loanProductService, never()).create(any());
+    }
+
+    @Test
+    void create_withCustomerRole_returnsForbidden() throws Exception {
+        LoanProductRequest request = validRequest();
+
+        mockMvc.perform(post("/api/v1/products")
+                        .header("X-User-Role", "CUSTOMER")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        verify(loanProductService, never()).create(any());
+    }
+
+    @Test
+    void create_missingRoleHeader_returnsBadRequest() throws Exception {
+        LoanProductRequest request = validRequest();
+
+        mockMvc.perform(post("/api/v1/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
 
         verify(loanProductService, never()).create(any());
     }
@@ -217,6 +310,7 @@ class LoanProductControllerTest {
         when(loanProductService.update(eq(id), any(LoanProductRequest.class))).thenReturn(expected);
 
         mockMvc.perform(put("/api/v1/products/{id}", id)
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -241,9 +335,12 @@ class LoanProductControllerTest {
                 RepaymentStructure.LUMP_SUM,
                 null,
                 BillingCycleType.INDIVIDUAL,
-                List.of(new ProductFeeRequest(FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null)));
+                List.of(new ProductFeeRequest(
+                        FeeType.SERVICE_FEE, ChargeMode.PERCENTAGE, null, BigDecimal.valueOf(2.5), null, null, null,
+                        null, null)));
 
         mockMvc.perform(put("/api/v1/products/{id}", id)
+                        .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(invalid)))
                 .andExpect(status().isBadRequest())
@@ -253,13 +350,39 @@ class LoanProductControllerTest {
     }
 
     @Test
+    void update_withCustomerRole_returnsForbidden() throws Exception {
+        UUID id = UUID.randomUUID();
+        LoanProductRequest request = validRequest();
+
+        mockMvc.perform(put("/api/v1/products/{id}", id)
+                        .header("X-User-Role", "CUSTOMER")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        verify(loanProductService, never()).update(any(), any());
+    }
+
+    @Test
     void deactivate_returnsNoContentAndDelegatesToService() throws Exception {
         UUID id = UUID.randomUUID();
 
-        mockMvc.perform(delete("/api/v1/products/{id}", id))
+        mockMvc.perform(delete("/api/v1/products/{id}", id).header("X-User-Role", "ADMIN"))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
         verify(loanProductService).deactivate(id);
+    }
+
+    @Test
+    void deactivate_withCustomerRole_returnsForbidden() throws Exception {
+        UUID id = UUID.randomUUID();
+
+        mockMvc.perform(delete("/api/v1/products/{id}", id).header("X-User-Role", "CUSTOMER"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        verify(loanProductService, never()).deactivate(any());
     }
 }
