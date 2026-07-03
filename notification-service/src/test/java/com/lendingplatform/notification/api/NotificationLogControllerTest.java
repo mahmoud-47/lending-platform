@@ -1,7 +1,11 @@
 package com.lendingplatform.notification.api;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.is;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.lendingplatform.notification.domain.NotificationChannel;
 import com.lendingplatform.notification.domain.NotificationEventType;
@@ -12,32 +16,26 @@ import com.lendingplatform.notification.mapper.NotificationMapper;
 import com.lendingplatform.notification.repository.NotificationLogRepository;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.web.servlet.MockMvc;
 
-@ExtendWith(MockitoExtension.class)
+@WebMvcTest(NotificationLogController.class)
 class NotificationLogControllerTest {
 
-    @Mock
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
     private NotificationLogRepository notificationLogRepository;
 
-    @Mock
+    @MockBean
     private NotificationMapper notificationMapper;
 
-    private NotificationLogController controller;
-
-    @BeforeEach
-    void setUp() {
-        controller = new NotificationLogController(notificationLogRepository, notificationMapper);
-    }
-
     @Test
-    void listByLoanReturns200WithMappedResponses() {
+    void listByLoan_returnsOkWithMappedResponses() throws Exception {
         UUID loanId = UUID.randomUUID();
         NotificationLog log = new NotificationLog(
                 loanId, UUID.randomUUID(), NotificationEventType.LOAN_CREATED, NotificationChannel.EMAIL,
@@ -49,19 +47,22 @@ class NotificationLogControllerTest {
         when(notificationLogRepository.findByLoanId(loanId)).thenReturn(List.of(log));
         when(notificationMapper.toResponse(log)).thenReturn(response);
 
-        ResponseEntity<List<NotificationLogResponse>> result = controller.listByLoan(loanId);
+        mockMvc.perform(get("/api/v1/notification-logs").param("loanId", loanId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id", is(response.id().toString())))
+                .andExpect(jsonPath("$[0].loanId", is(loanId.toString())))
+                .andExpect(jsonPath("$[0].status", is("PENDING")));
 
-        assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(result.getBody()).containsExactly(response);
+        verify(notificationLogRepository).findByLoanId(loanId);
+        verify(notificationMapper).toResponse(log);
     }
 
     @Test
-    void listByLoanReturnsEmptyListWhenNoLogs() {
-        UUID loanId = UUID.randomUUID();
-        when(notificationLogRepository.findByLoanId(loanId)).thenReturn(List.of());
-
-        ResponseEntity<List<NotificationLogResponse>> result = controller.listByLoan(loanId);
-
-        assertThat(result.getBody()).isEmpty();
+    void listByLoan_returnsBadRequestWhenLoanIdParamIsMissing() throws Exception {
+        mockMvc.perform(get("/api/v1/notification-logs"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.error", is("Bad Request")))
+                .andExpect(jsonPath("$.path", is("/api/v1/notification-logs")));
     }
 }
